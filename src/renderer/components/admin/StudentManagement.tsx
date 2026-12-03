@@ -1,4 +1,3 @@
-// lets do things
 import React, { useState, useEffect } from "react";
 import {
   ChevronRight,
@@ -37,6 +36,8 @@ interface Student {
   name: string;
   student_class: string;
   department_stream?: string | null;
+  parent_name?: string | null;
+  parent_phone?: string | null;
   current_fees_owed: number;
   discount_amount: number;
   admission_type?: "Returning" | "New";
@@ -134,6 +135,8 @@ const StudentManagement: React.FC<{
     studentId: "",
     firstName: "",
     lastName: "",
+    parentName: "",
+    parentPhone: "",
     studentClass: "",
     departmentStream: "",
     selectedFeeIds: [] as number[],
@@ -147,6 +150,8 @@ const StudentManagement: React.FC<{
     name: "",
     studentClass: "",
     departmentStream: "",
+    parentName: "",
+    parentPhone: "",
     studentStatus: "Day" as "Day" | "Boarding",
   });
   const [editSaving, setEditSaving] = useState(false);
@@ -419,6 +424,8 @@ const StudentManagement: React.FC<{
     const result = await studentAPI.create({
       studentId: formData.studentId.trim() || undefined,
       name: `${firstName} ${lastName}`,
+      parentName: formData.parentName.trim(),
+      parentPhone: formData.parentPhone.trim(),
       studentClass: formData.studentClass,
       departmentStream: formData.departmentStream || null,
       admissionType: formData.admissionType,
@@ -430,6 +437,8 @@ const StudentManagement: React.FC<{
         studentId: "",
         firstName: "",
         lastName: "",
+        parentName: "",
+        parentPhone: "",
         studentClass: "",
         departmentStream: "",
         selectedFeeIds: [],
@@ -461,6 +470,8 @@ const StudentManagement: React.FC<{
       name: s.name,
       studentClass: s.student_class,
       departmentStream: s.department_stream || "",
+      parentName: s.parent_name || "",
+      parentPhone: s.parent_phone || "",
       studentStatus: (s.student_status as "Day" | "Boarding") || "Day",
     });
     setEditError("");
@@ -493,6 +504,8 @@ const StudentManagement: React.FC<{
 
       await studentAPI.update(selectedStudent.student_id, {
         name: editData.name.trim(),
+        parentName: editData.parentName.trim(),
+        parentPhone: editData.parentPhone.trim(),
         studentClass: editData.studentClass,
         departmentStream: editData.departmentStream || null,
         studentStatus: editData.studentStatus,
@@ -796,6 +809,8 @@ const StudentManagement: React.FC<{
                 studentId: "",
                 firstName: "",
                 lastName: "",
+                parentName: "",
+                parentPhone: "",
                 studentClass: "",
                 departmentStream: "",
                 selectedFeeIds: [],
@@ -936,6 +951,17 @@ const StudentManagement: React.FC<{
                                 </span>
                               )}
                             </div>
+                            {(s.parent_name || s.parent_phone) && (
+                              <div className="mt-1 text-xs font-normal text-gray-500">
+                                {s.parent_name && (
+                                  <span>Parent: {s.parent_name}</span>
+                                )}
+                                {s.parent_name && s.parent_phone && " · "}
+                                {s.parent_phone && (
+                                  <span>{s.parent_phone}</span>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3">
                             <span className="px-2 py-1 bg-primary-100 text-primary-800 rounded text-xs">
@@ -1321,6 +1347,34 @@ const StudentManagement: React.FC<{
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">
+                  Parent Name
+                </label>
+                <input
+                  type="text"
+                  value={formData.parentName}
+                  onChange={(e) =>
+                    setFormData({ ...formData, parentName: e.target.value })
+                  }
+                  className={inputCls}
+                  placeholder="Optional"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">
+                  Parent Phone
+                </label>
+                <input
+                  type="tel"
+                  value={formData.parentPhone}
+                  onChange={(e) =>
+                    setFormData({ ...formData, parentPhone: e.target.value })
+                  }
+                  className={inputCls}
+                  placeholder="Optional"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">
                   Class <span className="text-danger-500">*</span>
                 </label>
                 <select
@@ -1576,6 +1630,34 @@ const StudentManagement: React.FC<{
               </div>
               <div>
                 <label className="text-sm font-medium text-gray-700 mb-1 block">
+                  Parent Name
+                </label>
+                <input
+                  type="text"
+                  value={editData.parentName}
+                  onChange={(e) =>
+                    setEditData({ ...editData, parentName: e.target.value })
+                  }
+                  className={inputCls}
+                  placeholder="Optional"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium text-gray-700 mb-1 block">
+                  Parent Phone
+                </label>
+                <input
+                  type="tel"
+                  value={editData.parentPhone}
+                  onChange={(e) =>
+                    setEditData({ ...editData, parentPhone: e.target.value })
+                  }
+                  className={inputCls}
+                  placeholder="Optional"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium text-gray-700 mb-1 block">
                   Class <span className="text-danger-500">*</span>
                 </label>
                 <select
@@ -1746,6 +1828,17 @@ const StudentManagement: React.FC<{
                 <p className="text-gray-500">
                   {selectedStudent.name} — {selectedStudent.student_id}
                 </p>
+                {(selectedStudent.parent_name ||
+                  selectedStudent.parent_phone) && (
+                  <p className="mt-1 text-sm text-gray-600">
+                    {selectedStudent.parent_name &&
+                      `Parent: ${selectedStudent.parent_name}`}
+                    {selectedStudent.parent_name &&
+                      selectedStudent.parent_phone &&
+                      " · "}
+                    {selectedStudent.parent_phone}
+                  </p>
+                )}
               </div>
               <button
                 onClick={() => setShowLedger(false)}

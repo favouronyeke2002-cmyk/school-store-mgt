@@ -312,9 +312,25 @@ function buildReceiptHtml(
       ? `<div class="divider"></div><div class="row bold total-row"><span>TOTAL PAID:</span><span>${fmt(total)}</span></div><div class="row bold balance-row"><span>BALANCE DUE:</span><span>${fmt(txn.balance_due)}</span></div>`
       : "";
   const discountAmount = Number(txn.discount_amount || 0);
+  const discountReason = String(txn.discount_reason || "");
+  const escapeHtml = (value: string) =>
+    value.replace(/[&<>"']/g, (character) => {
+      switch (character) {
+        case "&":
+          return "&amp;";
+        case "<":
+          return "&lt;";
+        case ">":
+          return "&gt;";
+        case '"':
+          return "&quot;";
+        default:
+          return "&#39;";
+      }
+    });
   const discountHtml =
     discountAmount > 0
-      ? `<div class="row"><span>Original Bill:</span><span>${fmt(Number(txn.original_bill_amount ?? total + discountAmount))}</span></div><div class="row"><span>Discount / Concession:</span><span>-${fmt(discountAmount)}</span></div>`
+      ? `<div class="row"><span>Original Bill:</span><span>${fmt(Number(txn.original_bill_amount ?? total + discountAmount))}</span></div><div class="row"><span>Discount / Concession:</span><span>-${fmt(discountAmount)}</span></div>${discountReason ? `<div class="row"><span>Reason:</span><span>${escapeHtml(discountReason)}</span></div>` : ""}`
       : "";
 
   return `<!DOCTYPE html><html><head><title>Receipt</title>
@@ -1228,6 +1244,7 @@ const QuickAddStudentModal: React.FC<{
   onSave: (data: {
     firstName: string;
     lastName: string;
+    parentName: string;
     parentPhone: string;
     studentClass: string;
     departmentStream: string;
@@ -1249,6 +1266,7 @@ const QuickAddStudentModal: React.FC<{
 }) => {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [parentName, setParentName] = useState("");
   const [parentPhone, setParentPhone] = useState("");
   const [studentClass, setStudentClass] = useState(classes[0] || "");
   const [departmentStream, setDepartmentStream] = useState("");
@@ -1289,6 +1307,7 @@ const QuickAddStudentModal: React.FC<{
     onSave({
       firstName: firstName.trim(),
       lastName: lastName.trim(),
+      parentName: parentName.trim(),
       parentPhone: parentPhone.trim(),
       studentClass,
       departmentStream,
@@ -1368,6 +1387,18 @@ const QuickAddStudentModal: React.FC<{
                 onSelect={onSelectExisting}
                 open={suggestionsOpen}
               />
+          </div>
+          <div>
+            <label className="text-sm font-medium text-gray-700 mb-1 block">
+              Parent Name
+            </label>
+            <input
+              type="text"
+              value={parentName}
+              onChange={(e) => setParentName(e.target.value)}
+              className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+              placeholder="Optional"
+            />
           </div>
           <div>
             <label className="text-sm font-medium text-gray-700 mb-1 block">
@@ -1482,6 +1513,7 @@ const WalkInApplicantModal: React.FC<{
   onSave: (data: {
     firstName: string;
     lastName: string;
+    parentName: string;
     parentPhone: string;
     proposedClass: string;
     departmentStream: string;
@@ -1504,6 +1536,7 @@ const WalkInApplicantModal: React.FC<{
 }) => {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [parentName, setParentName] = useState("");
   const [parentPhone, setParentPhone] = useState("");
   const [proposedClass, setProposedClass] = useState(classes[0] || "");
   const [departmentStream, setDepartmentStream] = useState("");
@@ -1539,6 +1572,7 @@ const WalkInApplicantModal: React.FC<{
     onSave({
       firstName: firstName.trim(),
       lastName: lastName.trim(),
+      parentName: parentName.trim(),
       parentPhone: parentPhone.trim(),
       proposedClass,
       departmentStream,
@@ -1608,6 +1642,18 @@ const WalkInApplicantModal: React.FC<{
             onSelect={onSelectExisting}
             open={suggestionsOpen}
           />
+          </div>
+          <div>
+            <label className="text-sm font-medium text-gray-700 mb-1 block">
+              Parent Name
+            </label>
+            <input
+              type="text"
+              value={parentName}
+              onChange={(e) => setParentName(e.target.value)}
+              className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+              placeholder="Optional"
+            />
           </div>
           <div>
             <label className="text-sm font-medium text-gray-700 mb-1 block">
@@ -1754,6 +1800,8 @@ const BundlePaymentModal: React.FC<{
     paymentMode: "Cash" | "POS_Transfer",
     dynamicBundleTotal: number,
     bundleItems: Bundle["items"],
+    discountAmount: number,
+    discountReason: string,
   ) => void;
   onCancel: () => void;
   processing: boolean;
@@ -1770,6 +1818,8 @@ const BundlePaymentModal: React.FC<{
   error,
 }) => {
   const [amount, setAmount] = useState(String(bundle.base_price));
+  const [discountAmount, setDiscountAmount] = useState(0);
+  const [discountReason, setDiscountReason] = useState("");
   const [paymentMode, setPaymentMode] = useState<"Cash" | "POS_Transfer">(
     "Cash",
   );
@@ -1795,6 +1845,8 @@ const BundlePaymentModal: React.FC<{
     setBundleItems(eligibleBundleItems);
     setRemovedBundleItemTotal(0);
     setAmount(String(dynamicBundleTotal));
+    setDiscountAmount(0);
+    setDiscountReason("");
   }, [bundle, targetClass, studentTags]);
 
   useEffect(() => {
@@ -1820,19 +1872,29 @@ const BundlePaymentModal: React.FC<{
       quantity: Math.max(0, Math.min(item.quantity, available)),
     };
   });
+  const clampedDiscountAmount = Math.min(
+    Math.max(discountAmount, 0),
+    dynamicBundleTotal,
+  );
+  const netBundleTotal = Math.max(
+    0,
+    dynamicBundleTotal - clampedDiscountAmount,
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onComplete(
-      parseFloat(amount) || 0,
+      Math.min(Math.max(parseFloat(amount) || 0, 0), netBundleTotal),
       paymentMode,
       dynamicBundleTotal,
       bundleItems,
+      clampedDiscountAmount,
+      discountReason.trim(),
     );
   };
 
-  const isPartial = parseFloat(amount) < dynamicBundleTotal;
-  const isBelowFloor = isPartial && parseFloat(amount) < minFloor;
+  const isPartial = (parseFloat(amount) || 0) < netBundleTotal;
+  const isBelowFloor = isPartial && (parseFloat(amount) || 0) < minFloor;
 
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
@@ -1894,24 +1956,26 @@ const BundlePaymentModal: React.FC<{
                 <button
                   type="button"
                   onClick={() => {
+                    const nextGrossTotal = Math.max(
+                      0,
+                      dynamicBundleTotal -
+                        Number(item.selling_price) * Number(item.quantity),
+                    );
+                    const nextDiscount = Math.min(
+                      clampedDiscountAmount,
+                      nextGrossTotal,
+                    );
                     setRemovedBundleItemTotal(
                       (total) =>
                         total +
                         Number(item.selling_price) * Number(item.quantity),
                     );
+                    setDiscountAmount(nextDiscount);
                     const remainingItems = bundleItems.filter(
                       (i) => i.item_id !== item.item_id,
                     );
                     setBundleItems(remainingItems);
-                    setAmount(
-                      String(
-                        Math.max(
-                          0,
-                          dynamicBundleTotal -
-                            Number(item.selling_price) * Number(item.quantity),
-                        ),
-                      ),
-                    );
+                    setAmount(String(Math.max(0, nextGrossTotal - nextDiscount)));
                   }}
                   className="ml-2 text-gray-400 hover:text-danger-600"
                   title="Remove item"
@@ -1931,6 +1995,50 @@ const BundlePaymentModal: React.FC<{
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-sm font-medium text-gray-700">
+              Discount (₦)
+              <input
+                type="number"
+                min="0"
+                max={dynamicBundleTotal}
+                step="100"
+                value={clampedDiscountAmount}
+                onChange={(e) => {
+                  const nextDiscount = Math.min(
+                    Math.max(Number(e.target.value) || 0, 0),
+                    dynamicBundleTotal,
+                  );
+                  setDiscountAmount(nextDiscount);
+                  setAmount((current) =>
+                    String(Math.min(Number(current) || 0, dynamicBundleTotal - nextDiscount)),
+                  );
+                }}
+                className="mt-1 w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+              />
+            </label>
+            <label className="text-sm font-medium text-gray-700">
+              Discount Reason
+              <input
+                type="text"
+                value={discountReason}
+                onChange={(e) => setDiscountReason(e.target.value)}
+                className="mt-1 w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+                placeholder="Optional"
+              />
+            </label>
+          </div>
+          {clampedDiscountAmount > 0 && (
+            <div className="flex justify-between rounded-lg bg-amber-50 px-3 py-2 text-sm">
+              <span className="text-gray-700">
+                Net bundle total ({fmt(dynamicBundleTotal)} −{" "}
+                {fmt(clampedDiscountAmount)})
+              </span>
+              <span className="font-bold text-amber-800">
+                {fmt(netBundleTotal)}
+              </span>
+            </div>
+          )}
           <div>
             <label className="text-sm font-medium text-gray-700 mb-1 block">
               Payment Amount
@@ -1951,17 +2059,17 @@ const BundlePaymentModal: React.FC<{
             <div className="flex gap-2 mt-2">
               <button
                 type="button"
-                onClick={() => setAmount(String(dynamicBundleTotal))}
+                onClick={() => setAmount(String(netBundleTotal))}
                 className="flex-1 py-1.5 text-xs bg-gray-100 rounded-lg hover:bg-gray-200 font-semibold"
               >
-                Full ({fmt(dynamicBundleTotal)})
+                Full ({fmt(netBundleTotal)})
               </button>
               <button
                 type="button"
-                onClick={() => setAmount(String(minFloor))}
+                onClick={() => setAmount(String(Math.min(minFloor, netBundleTotal)))}
                 className="flex-1 py-1.5 text-xs bg-gray-100 rounded-lg hover:bg-gray-200 font-medium"
               >
-                Min. Partial ({fmt(minFloor)})
+                Min. Partial ({fmt(Math.min(minFloor, netBundleTotal))})
               </button>
             </div>
             {isPartial && (
@@ -1970,7 +2078,7 @@ const BundlePaymentModal: React.FC<{
               >
                 {isBelowFloor
                   ? `Minimum partial payment is ${fmt(minFloor)}`
-                  : `Partial payment — balance will be ${fmt(dynamicBundleTotal - parseFloat(amount))}`}
+                  : `Partial payment — balance will be ${fmt(netBundleTotal - parseFloat(amount))}`}
               </div>
             )}
           </div>
@@ -2007,7 +2115,11 @@ const BundlePaymentModal: React.FC<{
             </button>
             <button
               type="submit"
-              disabled={processing || isBelowFloor || parseFloat(amount) <= 0}
+              disabled={
+                processing ||
+                isBelowFloor ||
+                ((parseFloat(amount) || 0) <= 0 && netBundleTotal > 0)
+              }
               className="flex-1 py-2.5 bg-success-600 text-white rounded-xl text-sm font-semibold hover:bg-success-700 disabled:opacity-50"
             >
               {processing ? (
@@ -2016,7 +2128,7 @@ const BundlePaymentModal: React.FC<{
                   Processing…
                 </>
               ) : (
-                `Pay ${fmt(parseFloat(amount) || 0)}`
+                `Pay ${fmt(Math.min(parseFloat(amount) || 0, netBundleTotal))}`
               )}
             </button>
           </div>
@@ -2761,6 +2873,9 @@ const WalkInRegistrationFeeModal: React.FC<{
     coachingIncluded: boolean,
     balanceDue?: number,
     bundleItems?: Bundle["items"],
+    grossTotalDue?: number,
+    discountAmount?: number,
+    discountReason?: string,
   ) => void;
   onCancel: () => void;
   processing: boolean;
@@ -2779,6 +2894,8 @@ const WalkInRegistrationFeeModal: React.FC<{
 }) => {
   const [payMode, setPayMode] = useState<"Cash" | "POS_Transfer">("Cash");
   const [coachingAddon, setCoachingAddon] = useState(false);
+  const [discountAmount, setDiscountAmount] = useState(0);
+  const [discountReason, setDiscountReason] = useState("");
   const [paymentType, setPaymentType] = useState<"full" | "half" | "custom">(
     "full",
   );
@@ -2842,9 +2959,19 @@ const WalkInRegistrationFeeModal: React.FC<{
     ? !!matchedBundle!.coaching_addon
     : isFallbackMode && categoryGroup !== "REMEDIAL";
 
-  const fullTotal = dynamicBundleTotal + (coachingAddon ? COACHING_FEE : 0);
+  const clampedDiscountAmount = Math.min(
+    Math.max(discountAmount, 0),
+    dynamicBundleTotal,
+  );
+  const netRegistrationFee = Math.max(
+    0,
+    dynamicBundleTotal - clampedDiscountAmount,
+  );
+  const grossTotalDue =
+    dynamicBundleTotal + (coachingAddon ? COACHING_FEE : 0);
+  const fullTotal = Math.max(0, grossTotalDue - clampedDiscountAmount);
   const halfTotal =
-    Math.ceil(dynamicBundleTotal / 2) + (coachingAddon ? COACHING_FEE : 0);
+    Math.ceil(netRegistrationFee / 2) + (coachingAddon ? COACHING_FEE : 0);
   const MIN_INITIAL_INSTALLMENT = 120_000;
   const customPaymentAmount = Number(customAmount) || 0;
   const customTotal =
@@ -2859,7 +2986,7 @@ const WalkInRegistrationFeeModal: React.FC<{
         : customTotal;
   const balanceDue =
     paymentType === "half"
-      ? dynamicBundleTotal - Math.ceil(dynamicBundleTotal / 2)
+      ? Math.max(0, fullTotal - halfTotal)
       : paymentType === "custom"
         ? Math.max(0, fullTotal - customTotal)
         : 0;
@@ -2867,6 +2994,8 @@ const WalkInRegistrationFeeModal: React.FC<{
     paymentType === "custom" && customPaymentAmount < MIN_INITIAL_INSTALLMENT;
   const customExceedsTotal =
     paymentType === "custom" && customPaymentAmount > fullTotal;
+  const partialBelowMinimum =
+    paymentType !== "full" && total < MIN_INITIAL_INSTALLMENT;
 
   // Cap each bundle item's quantity to live stock and mark out-of-stock items so
   // they never make it into the print/receipt payload handed to the storekeeper.
@@ -3078,6 +3207,68 @@ const WalkInRegistrationFeeModal: React.FC<{
                 </label>
               )}
 
+              <div className="grid grid-cols-2 gap-3 border-t pt-3 mt-2">
+                <label className="text-sm font-medium text-gray-700">
+                  Discount (₦)
+                  <input
+                    type="number"
+                    min="0"
+                    max={dynamicBundleTotal}
+                    step="100"
+                    value={clampedDiscountAmount}
+                    onChange={(e) => {
+                      const nextDiscount = Math.min(
+                        Math.max(Number(e.target.value) || 0, 0),
+                        dynamicBundleTotal,
+                      );
+                      setDiscountAmount(nextDiscount);
+                      setCustomAmount((current) =>
+                        String(
+                          Math.min(
+                            Number(current) || 0,
+                            Math.max(
+                              0,
+                              dynamicBundleTotal +
+                                (coachingAddon ? COACHING_FEE : 0) -
+                                nextDiscount,
+                            ),
+                          ),
+                        ),
+                      );
+                    }}
+                    className="mt-1 w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+                  />
+                </label>
+                <label className="text-sm font-medium text-gray-700">
+                  Discount Reason
+                  <input
+                    type="text"
+                    value={discountReason}
+                    onChange={(e) => setDiscountReason(e.target.value)}
+                    className="mt-1 w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+                    placeholder="Optional"
+                  />
+                </label>
+              </div>
+              {clampedDiscountAmount > 0 && (
+                <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-gray-700">Original total</span>
+                    <span className="font-medium">{fmt(grossTotalDue)}</span>
+                  </div>
+                  <div className="flex justify-between text-amber-800">
+                    <span>Discount / Concession</span>
+                    <span className="font-semibold">
+                      −{fmt(clampedDiscountAmount)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-amber-200 pt-1 font-bold">
+                    <span>Discounted total</span>
+                    <span>{fmt(fullTotal)}</span>
+                  </div>
+                </div>
+              )}
+
               {/* Payment Type Toggle - Full / Half / Custom */}
               <div className="border-t pt-3 mt-2">
                 <label className="text-sm font-medium text-gray-700 mb-2 block">
@@ -3108,7 +3299,13 @@ const WalkInRegistrationFeeModal: React.FC<{
                     <div className="text-xs opacity-80">Custom Installment</div>
                     <div className="text-base">
                       {fmt(
-                        Math.max(customPaymentAmount, MIN_INITIAL_INSTALLMENT),
+                        Math.min(
+                          Math.max(
+                            customPaymentAmount,
+                            MIN_INITIAL_INSTALLMENT,
+                          ),
+                          fullTotal,
+                        ),
                       )}
                     </div>
                   </button>
@@ -3150,7 +3347,7 @@ const WalkInRegistrationFeeModal: React.FC<{
                     {!customBelowMinimum && customPaymentAmount > 0 && (
                       <div className="text-xs text-gray-600">
                         Remaining balance:{" "}
-                        {fmt(Math.max(0, fullTotal - customPaymentAmount))}
+                        {fmt(Math.max(0, fullTotal - customTotal))}
                       </div>
                     )}
                   </div>
@@ -3208,6 +3405,9 @@ const WalkInRegistrationFeeModal: React.FC<{
                     ? balanceDue
                     : undefined,
                   bundleItems,
+                  grossTotalDue,
+                  clampedDiscountAmount,
+                  discountReason.trim(),
                 )
               }
               disabled={
@@ -3215,6 +3415,7 @@ const WalkInRegistrationFeeModal: React.FC<{
                 (paymentType === "custom" &&
                   (customPaymentAmount < MIN_INITIAL_INSTALLMENT ||
                     customExceedsTotal)) ||
+                partialBelowMinimum ||
                 (isBundleMode &&
                   (matchedBundle!.items?.length || 0) > 0 &&
                   !stockLoaded)
@@ -3244,7 +3445,11 @@ const WalkInRegistrationFeeModal: React.FC<{
 // ─── Walk-In Locked Form Payment Modal ───────────────────────────────────────
 const WalkInFormModal: React.FC<{
   applicantName: string;
-  onConfirm: (mode: "Cash" | "POS_Transfer") => void;
+  onConfirm: (
+    mode: "Cash" | "POS_Transfer",
+    discountAmount: number,
+    discountReason: string,
+  ) => void;
   onCancel: () => void;
   processing: boolean;
   error: string;
@@ -3355,6 +3560,8 @@ const WalkInBundleModal: React.FC<{
   error,
 }) => {
   const [payMode, setPayMode] = useState<"Cash" | "POS_Transfer">("Cash");
+  const [discountAmount, setDiscountAmount] = useState(0);
+  const [discountReason, setDiscountReason] = useState("");
   const eligibleBundleItems = (bundle.items || []).filter((item) =>
     itemMatchesStudent(item, targetClass, studentTags),
   );
@@ -3387,6 +3594,12 @@ const WalkInBundleModal: React.FC<{
       quantity: Math.max(0, Math.min(item.quantity, available)),
     };
   });
+  const grossTotalDue = Number(bundle.base_price) || 0;
+  const clampedDiscountAmount = Math.min(
+    Math.max(discountAmount, 0),
+    grossTotalDue,
+  );
+  const netTotalDue = Math.max(0, grossTotalDue - clampedDiscountAmount);
 
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
@@ -3444,13 +3657,50 @@ const WalkInBundleModal: React.FC<{
           <div className="flex items-center justify-between border-t pt-2 mt-1">
             <span className="font-bold text-gray-900">Total (Locked)</span>
             <span className="text-xl font-extrabold text-primary-600">
-              {fmt(bundle.base_price)}
+              {fmt(grossTotalDue)}
             </span>
           </div>
           <p className="text-xs text-warning-600 bg-warning-50 rounded px-2 py-1">
             Amount is fixed — cannot be modified at cashier level
           </p>
         </div>
+        <div className="grid grid-cols-2 gap-3 mb-4">
+          <label className="text-sm font-medium text-gray-700">
+            Discount (₦)
+            <input
+              type="number"
+              min="0"
+              max={grossTotalDue}
+              step="100"
+              value={clampedDiscountAmount}
+              onChange={(e) =>
+                setDiscountAmount(
+                  Math.min(
+                    Math.max(Number(e.target.value) || 0, 0),
+                    grossTotalDue,
+                  ),
+                )
+              }
+              className="mt-1 w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+            />
+          </label>
+          <label className="text-sm font-medium text-gray-700">
+            Discount Reason
+            <input
+              type="text"
+              value={discountReason}
+              onChange={(e) => setDiscountReason(e.target.value)}
+              className="mt-1 w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+              placeholder="Optional"
+            />
+          </label>
+        </div>
+        {clampedDiscountAmount > 0 && (
+          <div className="flex justify-between rounded-lg bg-amber-50 px-3 py-2 mb-4 text-sm">
+            <span>Net total ({fmt(grossTotalDue)} − {fmt(clampedDiscountAmount)})</span>
+            <span className="font-bold text-amber-800">{fmt(netTotalDue)}</span>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2 mb-5">
           <button
             type="button"
@@ -3475,7 +3725,9 @@ const WalkInBundleModal: React.FC<{
             Cancel
           </button>
           <button
-            onClick={() => onConfirm(payMode)}
+            onClick={() =>
+              onConfirm(payMode, clampedDiscountAmount, discountReason.trim())
+            }
             disabled={processing}
             className="flex-1 py-2.5 bg-primary-600 text-white rounded-xl text-sm font-semibold hover:bg-primary-700 disabled:opacity-50"
           >
@@ -3485,7 +3737,7 @@ const WalkInBundleModal: React.FC<{
                 Processing…
               </>
             ) : (
-              `Confirm ${fmt(bundle.base_price)}`
+              `Confirm ${fmt(netTotalDue)}`
             )}
           </button>
         </div>
@@ -4338,6 +4590,7 @@ const CashierPOS: React.FC = () => {
     data: {
       firstName: string;
       lastName: string;
+      parentName: string;
       parentPhone: string;
       studentClass: string;
       departmentStream: string;
@@ -4371,6 +4624,7 @@ const CashierPOS: React.FC = () => {
         departmentStream: data.departmentStream || null,
         firstName: data.firstName,
         lastName: data.lastName,
+        parentName: data.parentName,
         parentPhone: data.parentPhone,
         feesOwed: 0,
       });
@@ -4555,6 +4809,7 @@ const CashierPOS: React.FC = () => {
     data: {
       firstName: string;
       lastName: string;
+      parentName: string;
       parentPhone: string;
       proposedClass: string;
       departmentStream: string;
@@ -4583,6 +4838,7 @@ const CashierPOS: React.FC = () => {
       const result = await applicantAPI.create({
         firstName: data.firstName,
         lastName: data.lastName,
+        parentName: data.parentName,
         parentPhone: data.parentPhone,
         proposedClass: data.proposedClass,
         departmentStream: data.departmentStream || null,
@@ -4767,13 +5023,20 @@ const CashierPOS: React.FC = () => {
 
   const handleWalkInAcceptanceConfirm = async (
     mode: "Cash" | "POS_Transfer",
+    discountAmount: number,
+    discountReason: string,
   ) => {
     if (!walkInApplicant || !walkInAcceptanceBundle || !activeShift) return;
+    const grossTotalDue = Number(walkInAcceptanceBundle.base_price) || 0;
+    const amountPaid = Math.max(0, grossTotalDue - discountAmount);
     const request = JSON.stringify({
       applicantId: walkInApplicant.id,
       bundleId: walkInAcceptanceBundle.id,
       shiftId: activeShift.id,
-      amountPaid: walkInAcceptanceBundle.base_price,
+      amountPaid,
+      grossTotalDue,
+      discountAmount,
+      discountReason,
       mode,
     });
     const clientTransactionId = beginCheckout("walkin-acceptance", request);
@@ -4786,7 +5049,10 @@ const CashierPOS: React.FC = () => {
         applicantId: walkInApplicant.id,
         bundleId: walkInAcceptanceBundle.id,
         shiftId: activeShift.id,
-        amountPaid: walkInAcceptanceBundle.base_price,
+        amountPaid,
+        totalAmount: grossTotalDue,
+        discountAmount,
+        discountReason,
         paymentMode: mode,
         minPartialFloor: schoolSettings?.min_acceptance_partial_floor || 5000,
         customerName: walkInApplicant.full_name,
@@ -4804,12 +5070,15 @@ const CashierPOS: React.FC = () => {
           student_class: walkInApplicant.proposed_class || "Applicant",
           payment_mode: mode,
           fee_type_name: walkInAcceptanceBundle.name,
+          discount_amount: discountAmount,
+          original_bill_amount: grossTotalDue,
+          discount_reason: discountReason || null,
         };
         setLastTxn({
           isFees: false,
           isRegistration: true,
           transaction: receiptTxn,
-          total: walkInAcceptanceBundle.base_price,
+          total: amountPaid,
           items: result.items || [],
         });
         setShowReceipt(true);
@@ -4833,8 +5102,13 @@ const CashierPOS: React.FC = () => {
     coachingIncluded: boolean,
     balanceDue?: number,
     selectedBundleItems?: Bundle["items"],
+    grossTotalDue?: number,
+    discountAmount = 0,
+    discountReason = "",
   ) => {
     if (!walkInApplicant || !activeShift) return;
+    const originalBillAmount =
+      grossTotalDue ?? total + Number(balanceDue || 0) + discountAmount;
     const request = JSON.stringify({
       applicantId: walkInApplicant.id,
       shiftId: activeShift.id,
@@ -4843,6 +5117,9 @@ const CashierPOS: React.FC = () => {
       coachingIncluded,
       balanceDue,
       selectedBundleItems,
+      grossTotalDue: originalBillAmount,
+      discountAmount,
+      discountReason,
     });
     const clientTransactionId = beginCheckout("walkin-registration", request);
     if (!clientTransactionId) return;
@@ -4891,6 +5168,9 @@ const CashierPOS: React.FC = () => {
         categoryGroup,
         studentStatus,
         coachingIncluded,
+        grossTotalDue: originalBillAmount,
+        discountAmount,
+        discountReason,
         customerName: walkInApplicant.full_name,
         targetClass: walkInApplicant.proposed_class || undefined,
         studentTags: getAssignedTags(walkInApplicant),
@@ -4909,6 +5189,9 @@ const CashierPOS: React.FC = () => {
           payment_mode: mode,
           fee_type_name: `Registration Package — ${categoryGroup}`,
           balance_due: balanceDue,
+          discount_amount: discountAmount,
+          original_bill_amount: originalBillAmount,
+          discount_reason: discountReason || null,
         };
         setLastTxn({
           isFees: false,
@@ -4938,6 +5221,8 @@ const CashierPOS: React.FC = () => {
     paymentMode: "Cash" | "POS_Transfer",
     dynamicBundleTotal: number,
     purchasedBundleItems: Bundle["items"],
+    discountAmount = 0,
+    discountReason = "",
   ) => {
     if (
       (!walkInApplicant && !selectedStudent) ||
@@ -4963,6 +5248,8 @@ const CashierPOS: React.FC = () => {
       shiftId: activeShift.id,
       amount,
       dynamicBundleTotal,
+      discountAmount,
+      discountReason,
       paymentMode,
       items: purchasedBundleItems,
       targetClass:
@@ -4990,6 +5277,8 @@ const CashierPOS: React.FC = () => {
         shiftId: activeShift.id,
         amountPaid: amount,
         totalAmount: dynamicBundleTotal,
+        discountAmount,
+        discountReason,
         paymentMode,
         minPartialFloor: minFloor,
         customerName: walkInApplicant?.full_name || selectedStudent?.name,
@@ -5020,6 +5309,9 @@ const CashierPOS: React.FC = () => {
             "Applicant",
           payment_mode: paymentMode,
           fee_type_name: selectedBundle.name,
+          discount_amount: discountAmount,
+          original_bill_amount: dynamicBundleTotal,
+          discount_reason: discountReason || null,
         };
         setLastTxn({
           isFees: false,

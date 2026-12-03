@@ -81,6 +81,27 @@ function buildReceiptHtml(
     txn.balance_due && txn.balance_due > 0
       ? `<div class="divider"></div><div class="row bold total-row"><span>TOTAL PAID:</span><span>${fmtCurrency(total)}</span></div><div class="row bold balance-row"><span>BALANCE DUE:</span><span>${fmtCurrency(txn.balance_due)}</span></div>`
       : "";
+  const discountAmount = Number(txn.discount_amount || 0);
+  const discountReason = String(txn.discount_reason || "");
+  const escapeHtml = (value: string) =>
+    value.replace(/[&<>"']/g, (character) => {
+      switch (character) {
+        case "&":
+          return "&amp;";
+        case "<":
+          return "&lt;";
+        case ">":
+          return "&gt;";
+        case '"':
+          return "&quot;";
+        default:
+          return "&#39;";
+      }
+    });
+  const discountHtml =
+    discountAmount > 0
+      ? `<div class="row"><span>Original Bill:</span><span>${fmtCurrency(Number(txn.original_bill_amount ?? total + discountAmount))}</span></div><div class="row"><span>Discount / Concession:</span><span>-${fmtCurrency(discountAmount)}</span></div>${discountReason ? `<div class="row"><span>Reason:</span><span>${escapeHtml(discountReason)}</span></div>` : ""}`
+      : "";
 
   const paymentLabel =
     normalizePaymentMode(txn.payment_mode) === "pos_transfer"
@@ -116,7 +137,7 @@ function buildReceiptHtml(
   ${txn.remaining_balance != null ? `<div class="row"><span>Remaining Balance:</span><span>${fmtCurrency(Number(txn.remaining_balance))}</span></div>` : ""}
   ${balanceDueHtml}
   <div class="divider2"></div>
-  ${Number(txn.discount_amount || 0) > 0 ? `<div class="row"><span>Original Bill:</span><span>${fmtCurrency(Number(txn.original_bill_amount ?? total + Number(txn.discount_amount)))}</span></div><div class="row"><span>Discount / Concession:</span><span>-${fmtCurrency(Number(txn.discount_amount))}</span></div>` : ""}
+  ${discountHtml}
   <div class="row bold large"><span>TOTAL:</span><span>${fmtCurrency(total)}</span></div>
   <div class="row"><span>Payment:</span><span>${paymentLabel}</span></div>
   <div class="divider"></div>
@@ -181,6 +202,7 @@ interface Transaction {
   is_voided?: boolean;
   voided_at?: string;
   discount_amount?: number;
+  discount_reason?: string | null;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────

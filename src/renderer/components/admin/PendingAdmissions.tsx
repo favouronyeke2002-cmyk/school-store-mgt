@@ -273,6 +273,7 @@ const PendingAdmissions: React.FC = () => {
         name: enrollForm.name,
         firstName: enrollTarget.first_name,
         lastName: enrollTarget.last_name,
+        parentName: (enrollTarget as any).parent_name || undefined,
         parentPhone: (enrollTarget as any).parent_phone || undefined,
         studentClass: enrollForm.class,
         departmentStream: enrollForm.departmentStream || null,

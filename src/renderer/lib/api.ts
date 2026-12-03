@@ -825,6 +825,7 @@ export const studentAPI = {
       departmentStream?: string | null;
       firstName?: string;
       lastName?: string;
+      parentName?: string;
       parentPhone?: string;
     },
     options: { autoAssignFees?: boolean } = {},
@@ -852,10 +853,15 @@ export const studentAPI = {
     const identity = {
       ...(data.firstName !== undefined ? { first_name: data.firstName } : {}),
       ...(data.lastName !== undefined ? { last_name: data.lastName } : {}),
+      ...(data.parentName !== undefined
+        ? { parent_name: data.parentName.trim() || null }
+        : {}),
       ...(data.parentPhone !== undefined
         ? { parent_phone: data.parentPhone || null }
         : {}),
     };
+    const identityWithoutParentName = { ...identity };
+    delete (identityWithoutParentName as Record<string, unknown>).parent_name;
     const withIdentity = { ...base, ...identity };
     const withStatus = { ...base, student_status: data.studentStatus || "Day" };
     const withIdentityStatus = {
@@ -874,6 +880,22 @@ export const studentAPI = {
       ...withIdentityStream,
       applicant_id: data.applicantId,
     };
+    const withIdentityWithoutParentName = {
+      ...base,
+      ...identityWithoutParentName,
+    };
+    const withIdentityStatusWithoutParentName = {
+      ...withIdentityWithoutParentName,
+      student_status: data.studentStatus || "Day",
+    };
+    const withIdentityStreamWithoutParentName = {
+      ...withIdentityStatusWithoutParentName,
+      department_stream: data.departmentStream || null,
+    };
+    const withIdentityApplicantWithoutParentName = {
+      ...withIdentityStreamWithoutParentName,
+      applicant_id: data.applicantId,
+    };
     const hasExtendedFields =
       Object.keys(identity).length > 0 ||
       data.studentStatus !== undefined ||
@@ -883,51 +905,34 @@ export const studentAPI = {
       const { error } = await supabase.from("students").insert(base);
       if (error) return { success: false, error: error.message };
     } else {
-      // Try most-specific first, fall back on column-missing errors
+      const insertVariants = [
+        ...(data.applicantId ? [withIdentityApplicant] : []),
+        withIdentityStream,
+        withIdentityStatus,
+        withIdentity,
+        ...(data.applicantId ? [withIdentityApplicantWithoutParentName] : []),
+        withIdentityStreamWithoutParentName,
+        withIdentityStatusWithoutParentName,
+        withIdentityWithoutParentName,
+        withStream,
+        withStatus,
+        base,
+      ];
+      let insertError: { message: string } | null = null;
       let insertSuccess = false;
-      if (data.applicantId) {
-        const { error: e0 } = await supabase
-          .from("students")
-          .insert(withIdentityApplicant);
-        if (!e0) insertSuccess = true;
-      }
-      if (!insertSuccess) {
-        const { error: e1 } = await supabase
-          .from("students")
-          .insert(withIdentityStream);
-        if (!e1) insertSuccess = true;
-        else {
-          const { error: e2 } = await supabase
-            .from("students")
-            .insert(withIdentityStatus);
-          if (!e2) insertSuccess = true;
-          else {
-            const { error: e3 } = await supabase
-              .from("students")
-              .insert(withIdentity);
-            if (!e3) insertSuccess = true;
-            else {
-              const { error: e4 } = await supabase
-                .from("students")
-                .insert(withStream);
-              if (!e4) insertSuccess = true;
-              else {
-                const { error: e5 } = await supabase
-                  .from("students")
-                  .insert(withStatus);
-                if (!e5) insertSuccess = true;
-                else {
-                  const { error: e6 } = await supabase
-                    .from("students")
-                    .insert(base);
-                  if (e6) return { success: false, error: e6.message };
-                  insertSuccess = true;
-                }
-              }
-            }
-          }
+      for (const payload of insertVariants) {
+        const { error } = await supabase.from("students").insert(payload);
+        if (!error) {
+          insertSuccess = true;
+          break;
         }
+        insertError = error;
       }
+      if (!insertSuccess)
+        return {
+          success: false,
+          error: insertError?.message || "Failed to create student",
+        };
     }
 
     // Automatically assign matching Fee Types to new student's ledger (no manual clicks needed)
@@ -945,6 +950,8 @@ export const studentAPI = {
       admissionType?: "Returning" | "New";
       studentStatus?: "Day" | "Boarding";
       departmentStream?: string | null;
+      parentName?: string;
+      parentPhone?: string;
     },
     options: { syncFees?: boolean } = {},
   ) {
@@ -961,29 +968,56 @@ export const studentAPI = {
       student_class: data.studentClass,
       admission_type: data.admissionType,
       updated_at: new Date().toISOString(),
+      ...(data.parentName !== undefined
+        ? { parent_name: data.parentName.trim() || null }
+        : {}),
+      ...(data.parentPhone !== undefined
+        ? { parent_phone: data.parentPhone.trim() || null }
+        : {}),
     };
+    const baseWithoutParentName = { ...base };
+    delete (baseWithoutParentName as Record<string, unknown>).parent_name;
     const withStatus = { ...base, student_status: data.studentStatus };
+    const withStatusWithoutParentName = {
+      ...baseWithoutParentName,
+      student_status: data.studentStatus,
+    };
     const withStream = {
       ...withStatus,
       ...(data.departmentStream !== undefined
         ? { department_stream: data.departmentStream }
         : {}),
     };
-    const { error: e1 } = await supabase
-      .from("students")
-      .update(
-        data.studentStatus !== undefined || data.departmentStream !== undefined
-          ? withStream
-          : base,
-      )
-      .eq("student_id", id);
-    if (e1) {
-      const { error: e2 } = await supabase
+    const withStreamWithoutParentName = {
+      ...withStatusWithoutParentName,
+      ...(data.departmentStream !== undefined
+        ? { department_stream: data.departmentStream }
+        : {}),
+    };
+    const updateVariants =
+      data.studentStatus !== undefined || data.departmentStream !== undefined
+        ? [
+            withStream,
+            withStreamWithoutParentName,
+            withStatus,
+            withStatusWithoutParentName,
+            base,
+            baseWithoutParentName,
+          ]
+        : [base, baseWithoutParentName];
+    let updateError: { message: string } | null = null;
+    for (const payload of updateVariants) {
+      const { error } = await supabase
         .from("students")
-        .update(base)
+        .update(payload)
         .eq("student_id", id);
-      if (e2) throw e2;
+      if (!error) {
+        updateError = null;
+        break;
+      }
+      updateError = error;
     }
+    if (updateError) throw updateError;
 
     // Automatically handle Mid-Term Swap if class or housing status changed
     if (prevStudent && options.syncFees !== false) {
@@ -4841,6 +4875,7 @@ export const applicantAPI = {
     lastName: string;
     proposedClass?: string;
     phone?: string;
+    parentName?: string;
     parentPhone?: string;
     notes?: string;
     studentStatus?: string;
@@ -4851,6 +4886,7 @@ export const applicantAPI = {
       last_name: data.lastName,
       proposed_class: data.proposedClass || null,
       phone: data.phone || null,
+      parent_name: data.parentName?.trim() || null,
       parent_phone: data.parentPhone || null,
       notes: data.notes || null,
     };
@@ -4859,23 +4895,44 @@ export const applicantAPI = {
       ...withStatus,
       department_stream: data.departmentStream || null,
     };
-    let res = await supabase
-      .from("applicants")
-      .insert(withStream)
-      .select("id")
-      .single();
-    if (
-      res.error &&
-      res.error.message.toLowerCase().includes("department_stream")
-    ) {
-      res = await supabase
+    const withoutParentName = { ...base };
+    delete (withoutParentName as Record<string, unknown>).parent_name;
+    const withoutParentNameStatus = {
+      ...withoutParentName,
+      student_status: data.studentStatus || "Day",
+    };
+    const withoutParentNameStream = {
+      ...withoutParentNameStatus,
+      department_stream: data.departmentStream || null,
+    };
+    const insertVariants = [
+      withStream,
+      withStatus,
+      base,
+      withoutParentNameStream,
+      withoutParentNameStatus,
+      withoutParentName,
+    ];
+    let insertedId: number | undefined;
+    let insertError: { message: string } | null = null;
+    for (const payload of insertVariants) {
+      const { data: inserted, error } = await supabase
         .from("applicants")
-        .insert(withStatus)
+        .insert(payload)
         .select("id")
         .single();
+      if (error) {
+        insertError = error;
+        continue;
+      }
+      insertedId = inserted.id;
+      insertError = null;
+      break;
     }
-    if (res.error) return { success: false, error: res.error.message };
-    return { success: true, id: (res.data as any).id };
+    if (insertError) return { success: false, error: insertError.message };
+    if (insertedId === undefined)
+      return { success: false, error: "Failed to create applicant" };
+    return { success: true, id: insertedId };
   },
   async update(
     id: number,
@@ -4884,6 +4941,9 @@ export const applicantAPI = {
       proposed_class?: string;
       department_stream?: string | null;
       student_status?: "Day" | "Boarding";
+      parentName?: string;
+      parentPhone?: string;
+      parent_phone?: string | null;
     },
   ) {
     const updateData: any = { updated_at: new Date().toISOString() };
@@ -4901,10 +4961,24 @@ export const applicantAPI = {
     if (data.student_status !== undefined) {
       updateData.student_status = data.student_status;
     }
+    if (data.parentName !== undefined)
+      updateData.parent_name = data.parentName.trim() || null;
+    const parentPhone = data.parentPhone ?? data.parent_phone;
+    if (parentPhone !== undefined)
+      updateData.parent_phone = parentPhone?.trim() || null;
     const { error } = await supabase
       .from("applicants")
       .update(updateData)
       .eq("id", id);
+    if (error?.message.toLowerCase().includes("parent_name")) {
+      delete updateData.parent_name;
+      const { error: fallbackError } = await supabase
+        .from("applicants")
+        .update(updateData)
+        .eq("id", id);
+      if (fallbackError) return { success: false, error: fallbackError.message };
+      return { success: true };
+    }
     if (error) return { success: false, error: error.message };
     return { success: true };
   },
@@ -5311,6 +5385,8 @@ export const bundlePaymentAPI = {
     shiftId: number;
     amountPaid: number;
     totalAmount?: number;
+    discountAmount?: number;
+    discountReason?: string;
     paymentMode: "Cash" | "POS_Transfer";
     minPartialFloor: number;
     customerName?: string;
@@ -5331,6 +5407,8 @@ export const bundlePaymentAPI = {
       shiftId,
       amountPaid,
       totalAmount,
+      discountAmount = 0,
+      discountReason,
       paymentMode,
       minPartialFloor,
       customerName,
@@ -5344,18 +5422,22 @@ export const bundlePaymentAPI = {
     const bundle = await bundleAPI.getById(bundleId);
     if (!bundle) throw new Error("Bundle not found");
 
-    const totalDue = Number(totalAmount ?? bundle.base_price);
+    const grossTotalDue = Number(totalAmount ?? bundle.base_price);
+    if (!Number.isFinite(grossTotalDue) || grossTotalDue < 0)
+      throw new Error("Bundle total must be a valid non-negative amount.");
+    if (!Number.isFinite(discountAmount) || discountAmount < 0)
+      throw new Error("Discount must be a valid non-negative amount.");
+    if (discountAmount > grossTotalDue)
+      throw new Error("Discount cannot exceed the bundle total.");
+    if (!Number.isFinite(amountPaid) || amountPaid < 0)
+      throw new Error("Payment amount must be a valid non-negative amount.");
+    if (!Number.isFinite(minPartialFloor) || minPartialFloor < 0)
+      throw new Error("Minimum partial payment must be a valid amount.");
+    const netTotalDue = Math.max(0, grossTotalDue - discountAmount);
     const settings = await settingsAPI.get();
     const academicTerm = settings.current_term || "First Term";
 
-    // Validate partial payment floor
-    if (amountPaid < totalDue && amountPaid < minPartialFloor) {
-      throw new Error(
-        `Partial payment must be at least ₦${minPartialFloor.toLocaleString("en-NG")}`,
-      );
-    }
-
-    let amountDue = totalDue;
+    let amountDue = netTotalDue;
     let alreadyPaid = 0;
     let paymentRecordId: number | null = null;
 
@@ -5373,9 +5455,19 @@ export const bundlePaymentAPI = {
         paymentRecordId = existingPayment.id;
         amountDue = Number(existingPayment.amount_due);
         alreadyPaid = Number(existingPayment.amount_paid);
+        if (discountAmount > 0) {
+          if (discountAmount > amountDue - alreadyPaid)
+            throw new Error("Discount cannot exceed the remaining bundle balance.");
+          amountDue = Math.max(0, amountDue - discountAmount);
+        }
       }
     }
 
+    if (amountPaid < amountDue && amountPaid < minPartialFloor) {
+      throw new Error(
+        `Partial payment must be at least ₦${minPartialFloor.toLocaleString("en-NG")}`,
+      );
+    }
     const newTotalPaid = alreadyPaid + amountPaid;
     if (newTotalPaid > amountDue + 0.01) {
       throw new Error(
@@ -5388,7 +5480,7 @@ export const bundlePaymentAPI = {
       bundle.bundle_type === "acceptance"
         ? "ACCEPTANCE_FEE"
         : "BUNDLE_PURCHASE";
-    const balanceDue = amountDue - newTotalPaid;
+    const balanceDue = Math.max(0, amountDue - newTotalPaid);
     // Filter bundle items by targetClass if student class is specified
     const requestedItems = items === undefined ? bundle.items || [] : items;
     const applicableBundleItems = requestedItems.filter((item: any) =>
@@ -5449,7 +5541,50 @@ export const bundlePaymentAPI = {
       studentId || (applicantId ? `applicant_${applicantId}` : null);
     const remainingBalance = Math.max(0, amountDue - newTotalPaid);
     const ledgerEntries = ledgerStudentId
-      ? [
+      ? discountAmount > 0
+        ? [
+            {
+              student_id: ledgerStudentId,
+              entry_type: "debit",
+              fee_type_name: bundle.name || "Acceptance Fee",
+              amount: grossTotalDue,
+            },
+            {
+              student_id: ledgerStudentId,
+              entry_type: "credit",
+              fee_type_name: `${bundle.name || "Acceptance Fee"} Concession`,
+              amount: discountAmount,
+              payment_mode: paymentMode,
+            },
+            ...(amountPaid > 0
+              ? [
+                  {
+                    student_id: ledgerStudentId,
+                    entry_type: "credit",
+                    fee_type_name: bundle.name || "Acceptance Fee",
+                    amount: amountPaid,
+                    payment_mode: paymentMode,
+                  },
+                ]
+              : []),
+            ...(remainingBalance > 0
+              ? [
+                  {
+                    student_id: ledgerStudentId,
+                    entry_type: "debit",
+                    fee_type_name: `${bundle.name} Remaining Balance`,
+                    amount: remainingBalance,
+                  },
+                  {
+                    student_id: ledgerStudentId,
+                    entry_type: "credit",
+                    fee_type_name: `${bundle.name} Remaining Balance Offset`,
+                    amount: remainingBalance,
+                  },
+                ]
+              : []),
+          ]
+        : [
           {
             student_id: ledgerStudentId,
             entry_type: "debit",
@@ -5473,7 +5608,7 @@ export const bundlePaymentAPI = {
                 },
               ]
             : []),
-        ]
+          ]
       : [];
     const checkoutResult = await commitCashierCheckout({
       clientTransactionId,
@@ -5485,6 +5620,9 @@ export const bundlePaymentAPI = {
         shiftId,
         amountPaid,
         amountDue,
+        grossTotalDue,
+        discountAmount,
+        discountReason: discountReason?.trim() || null,
         paymentMode,
         items: requestedItems,
         targetClass,
@@ -5496,6 +5634,9 @@ export const bundlePaymentAPI = {
         shift_id: shiftId,
         type: txnType,
         amount_paid: amountPaid,
+        discount_amount: discountAmount,
+        original_bill_amount: grossTotalDue,
+        discount_reason: discountReason?.trim() || null,
         payment_mode: paymentMode,
         bundle_id: bundleId,
         notes: `${bundle.name} - ${newTotalPaid >= amountDue ? "Full" : "Partial"} Payment`,
@@ -5523,9 +5664,16 @@ export const bundlePaymentAPI = {
             }
           : null,
       markApplicantEligible:
-        applicantId && newTotalPaid >= minPartialFloor ? applicantId : null,
+        applicantId &&
+        (newTotalPaid >= minPartialFloor || remainingBalance <= 0)
+          ? applicantId
+          : null,
     });
     const transactionId = checkoutResult.transactionId;
+    if (studentId) {
+      await ledgerAPI.syncStudentFeeBalances(studentId);
+      await studentFeeAPI.syncStudentOwedBalance(studentId);
+    }
     let responseItems = receiptItems;
     if (checkoutResult.duplicate) {
       const { data: existingItems, error: existingItemsError } = await supabase
@@ -5700,6 +5848,10 @@ export const bundlePaymentAPI = {
     shiftId: number;
     paymentMode: "Cash" | "POS_Transfer";
     amount: number;
+    grossTotalDue?: number;
+    discountAmount?: number;
+    discountReason?: string;
+    minPartialFloor?: number;
     categoryGroup: string;
     studentStatus: string;
     coachingIncluded: boolean;
@@ -5722,6 +5874,10 @@ export const bundlePaymentAPI = {
       shiftId,
       paymentMode,
       amount,
+      grossTotalDue: suppliedGrossTotalDue,
+      discountAmount = 0,
+      discountReason,
+      minPartialFloor = 120_000,
       categoryGroup,
       studentStatus,
       coachingIncluded,
@@ -5733,6 +5889,34 @@ export const bundlePaymentAPI = {
       bundleItems,
       clientTransactionId = crypto.randomUUID(),
     } = params;
+
+    const grossTotalDue = Number(
+      suppliedGrossTotalDue ?? amount + Number(balanceDue || 0) + discountAmount,
+    );
+    if (!Number.isFinite(grossTotalDue) || grossTotalDue < 0)
+      throw new Error("Registration total must be a valid non-negative amount.");
+    if (!Number.isFinite(discountAmount) || discountAmount < 0)
+      throw new Error("Discount must be a valid non-negative amount.");
+    if (discountAmount > grossTotalDue)
+      throw new Error("Discount cannot exceed the registration total.");
+    if (!Number.isFinite(amount) || amount < 0)
+      throw new Error("Payment amount must be a valid non-negative amount.");
+    if (!Number.isFinite(minPartialFloor) || minPartialFloor < 0)
+      throw new Error("Minimum partial payment must be a valid amount.");
+    const netTotalDue = Math.max(0, grossTotalDue - discountAmount);
+    if (amount > netTotalDue + 0.01)
+      throw new Error("Payment amount cannot exceed the discounted total.");
+    if (amount < netTotalDue && amount < minPartialFloor)
+      throw new Error(
+        `Partial payment must be at least ₦${minPartialFloor.toLocaleString("en-NG")}`,
+      );
+    const finalBalanceDue = Math.max(0, netTotalDue - amount);
+    if (balanceDue !== undefined) {
+      if (!Number.isFinite(Number(balanceDue)) || Number(balanceDue) < 0)
+        throw new Error("Registration balance must be a valid amount.");
+      if (Math.abs(Number(balanceDue) - finalBalanceDue) > 0.01)
+        throw new Error("Registration balance changed. Refresh and retry.");
+    }
 
     const baseAmount = coachingIncluded ? amount - 10_000 : amount;
     const notes = `Registration Fee — ${categoryGroup} (${studentStatus})${coachingIncluded ? " + Coaching Add-on" : ""}`;
@@ -5848,28 +6032,72 @@ export const bundlePaymentAPI = {
     }
 
     const ledgerStudentId = `applicant_${applicantId}`;
-    const ledgerEntries: Record<string, unknown>[] = [
-      {
-        student_id: ledgerStudentId,
-        entry_type: "debit",
-        fee_type_name: `Registration — ${categoryGroup} ${studentStatus}`,
-        amount,
-      },
-      {
-        student_id: ledgerStudentId,
-        entry_type: "credit",
-        fee_type_name: `Registration — ${categoryGroup} ${studentStatus}`,
-        amount,
-        payment_mode: paymentMode,
-      },
-    ];
-    if (balanceDue && balanceDue > 0) {
+    const registrationLabel = `Registration — ${categoryGroup} ${studentStatus}`;
+    const ledgerEntries: Record<string, unknown>[] =
+      discountAmount > 0
+        ? [
+            {
+              student_id: ledgerStudentId,
+              entry_type: "debit",
+              fee_type_name: registrationLabel,
+              amount: grossTotalDue,
+            },
+            {
+              student_id: ledgerStudentId,
+              entry_type: "credit",
+              fee_type_name: `${registrationLabel} Concession`,
+              amount: discountAmount,
+              payment_mode: paymentMode,
+            },
+            ...(amount > 0
+              ? [
+                  {
+                    student_id: ledgerStudentId,
+                    entry_type: "credit",
+                    fee_type_name: registrationLabel,
+                    amount,
+                    payment_mode: paymentMode,
+                  },
+                ]
+              : []),
+          ]
+        : [
+            {
+              student_id: ledgerStudentId,
+              entry_type: "debit",
+              fee_type_name: registrationLabel,
+              amount,
+            },
+            {
+              student_id: ledgerStudentId,
+              entry_type: "credit",
+              fee_type_name: registrationLabel,
+              amount,
+              payment_mode: paymentMode,
+            },
+          ];
+    if (finalBalanceDue > 0 && discountAmount <= 0) {
       ledgerEntries.push({
         student_id: ledgerStudentId,
         entry_type: "debit",
         fee_type_name: `Registration Package Remaining Balance — ${categoryGroup} ${studentStatus}`,
-        amount: Number(balanceDue),
+        amount: finalBalanceDue,
       });
+    } else if (finalBalanceDue > 0) {
+      ledgerEntries.push(
+        {
+          student_id: ledgerStudentId,
+          entry_type: "debit",
+          fee_type_name: `Registration Package Remaining Balance — ${categoryGroup} ${studentStatus}`,
+          amount: finalBalanceDue,
+        },
+        {
+          student_id: ledgerStudentId,
+          entry_type: "credit",
+          fee_type_name: `Registration Package Remaining Balance Offset — ${categoryGroup} ${studentStatus}`,
+          amount: finalBalanceDue,
+        },
+      );
     }
 
     const { transactionId } = await commitCashierCheckout({
@@ -5880,10 +6108,13 @@ export const bundlePaymentAPI = {
         shiftId,
         paymentMode,
         amount,
+        grossTotalDue,
+        discountAmount,
+        discountReason: discountReason?.trim() || null,
         categoryGroup,
         studentStatus,
         coachingIncluded,
-        balanceDue: balanceDue || 0,
+        balanceDue: finalBalanceDue,
         bundleId: bundleId || null,
         bundleItems: finalBundleItems,
       },
@@ -5893,11 +6124,14 @@ export const bundlePaymentAPI = {
         shift_id: shiftId,
         type: "BUNDLE_PURCHASE",
         amount_paid: amount,
+        discount_amount: discountAmount,
+        original_bill_amount: grossTotalDue,
+        discount_reason: discountReason?.trim() || null,
         payment_mode: paymentMode,
         notes,
         customer_name: customerName ?? null,
         target_class: targetClass ?? null,
-        balance_due: balanceDue ?? 0,
+        balance_due: finalBalanceDue,
       },
       items: checkoutItems,
       issuances: checkoutIssuances,
