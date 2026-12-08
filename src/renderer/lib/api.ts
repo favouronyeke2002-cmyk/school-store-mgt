@@ -745,6 +745,8 @@ export const studentAPI = {
       return {
         students: studentList.map((s: any) => ({
           ...s,
+          parent_name: s.parent_name ?? null,
+          parent_phone: s.parent_phone ?? null,
           current_fees_owed: balanceMap.has(s.student_id)
             ? (balanceMap.get(s.student_id) as number)
             : Number(s.current_fees_owed || 0),
@@ -755,7 +757,16 @@ export const studentAPI = {
         pageSize,
       };
     }
-    return { students: studentList, total: count || 0, page, pageSize };
+    return {
+      students: studentList.map((student: any) => ({
+        ...student,
+        parent_name: student.parent_name ?? null,
+        parent_phone: student.parent_phone ?? null,
+      })),
+      total: count || 0,
+      page,
+      pageSize,
+    };
   },
   async getAllUnpaginated(filters?: { search?: string; class?: string }) {
     const pageSize = 1000;
@@ -775,7 +786,11 @@ export const studentAPI = {
       students.push(...(data || []));
       if (!data || data.length < pageSize) break;
     }
-    return students;
+    return students.map((student) => ({
+      ...student,
+      parent_name: student.parent_name ?? null,
+      parent_phone: student.parent_phone ?? null,
+    }));
   },
   async getClasses(): Promise<string[]> {
     // Always read from the master class list in settings, not from student records.
@@ -830,6 +845,23 @@ export const studentAPI = {
     },
     options: { autoAssignFees?: boolean } = {},
   ) {
+    let parentName = data.parentName;
+    let parentPhone = data.parentPhone;
+    if (
+      data.applicantId !== undefined &&
+      (parentName === undefined || parentPhone === undefined)
+    ) {
+      const { data: applicant, error } = await supabase
+        .from("applicants")
+        .select("parent_name, parent_phone")
+        .eq("id", data.applicantId)
+        .maybeSingle();
+      if (error) return { success: false, error: error.message };
+      if (!applicant)
+        return { success: false, error: "Applicant not found for enrollment" };
+      parentName ??= applicant.parent_name ?? undefined;
+      parentPhone ??= applicant.parent_phone ?? undefined;
+    }
     let id = data.studentId;
     if (!id) {
       const { data: all } = await supabase
@@ -853,11 +885,11 @@ export const studentAPI = {
     const identity = {
       ...(data.firstName !== undefined ? { first_name: data.firstName } : {}),
       ...(data.lastName !== undefined ? { last_name: data.lastName } : {}),
-      ...(data.parentName !== undefined
-        ? { parent_name: data.parentName.trim() || null }
+      ...(parentName !== undefined
+        ? { parent_name: parentName.trim() || null }
         : {}),
-      ...(data.parentPhone !== undefined
-        ? { parent_phone: data.parentPhone || null }
+      ...(parentPhone !== undefined
+        ? { parent_phone: parentPhone.trim() || null }
         : {}),
     };
     const identityWithoutParentName = { ...identity };
@@ -1054,9 +1086,77 @@ export const studentAPI = {
     if (error) throw error;
     return { success: true };
   },
-  async bulkImport(students: any[]) {
+  async bulkImport(
+    students: any[],
+    options?: { parentOnly?: boolean },
+  ) {
+    const batchSize = 25;
+    const batches = <T,>(rows: T[]) => {
+      const result: T[][] = [];
+      for (let index = 0; index < rows.length; index += batchSize) {
+        result.push(rows.slice(index, index + batchSize));
+      }
+      return result;
+    };
+    const isParentContactOnly = (student: any) =>
+      Boolean(
+        student.student_id &&
+          !student.name &&
+          !student.student_class &&
+          (String(student.parent_name || "").trim() ||
+            String(student.parent_phone || "").trim()),
+      );
+    const parentUpdates = options?.parentOnly
+      ? students
+      : students.filter(isParentContactOnly);
+    const fullImports = options?.parentOnly
+      ? []
+      : students.filter((student) => !isParentContactOnly(student));
+
+    if (parentUpdates.length > 0) {
+      if (
+        parentUpdates.some(
+          (student) =>
+            !student.student_id ||
+            (!String(student.parent_name || "").trim() &&
+              !String(student.parent_phone || "").trim()),
+        )
+      ) {
+        return {
+          success: false,
+          error: "Parent contact updates require a student ID and a parent name or phone.",
+        };
+      }
+
+      for (const batch of batches(parentUpdates)) {
+        const results = await Promise.all(
+          batch.map((student) => {
+            const updates: {
+              parent_name?: string;
+              parent_phone?: string;
+              updated_at: string;
+            } = { updated_at: new Date().toISOString() };
+            const parentName = String(student.parent_name || "").trim();
+            const parentPhone = String(student.parent_phone || "").trim();
+            if (parentName) updates.parent_name = parentName;
+            if (parentPhone) updates.parent_phone = parentPhone;
+            return supabase
+              .from("students")
+              .update(updates)
+              .eq("student_id", student.student_id);
+          }),
+        );
+        const failed = results.find((result) => result.error);
+        if (failed?.error)
+          return { success: false, error: failed.error.message };
+      }
+    }
+
+    if (fullImports.length === 0)
+      return { success: true, count: parentUpdates.length };
+
     // If any row lacks a student_id, generate sequential OIS-XXX IDs from the current max
-    const needsId = students.some((s) => !s.student_id);
+    const needsId = fullImports.some((s) => !s.student_id);
     let nextId = 1;
     if (needsId) {
       const { data: all } = await supabase
@@ -1069,7 +1169,7 @@ export const studentAPI = {
       }, 0);
       nextId = maxId + 1;
     }
-    const rows = students.map((s) => {
+    const rows = fullImports.map((s) => {
       let id = s.student_id || "";
       if (!id) id = "OIS-" + String(nextId++).padStart(3, "0");
       return {
@@ -1077,27 +1177,36 @@ export const studentAPI = {
         name: String(s.name).trim(),
         student_class: String(s.student_class).trim(),
         current_fees_owed: Number(s.fees_owed) || 0,
+        parent_name:
+          typeof s.parent_name === "string" ? s.parent_name.trim() || null : null,
+        parent_phone:
+          typeof s.parent_phone === "string"
+            ? s.parent_phone.trim() || null
+            : null,
         admission_type: "Returning",
       };
     });
-    const { error } = await supabase
-      .from("students")
-      .upsert(rows, { onConflict: "student_id" });
-    if (error) return { success: false, error: error.message };
+    for (const batch of batches(rows)) {
+      const { error } = await supabase
+        .from("students")
+        .upsert(batch, { onConflict: "student_id" });
+      if (error) return { success: false, error: error.message };
 
-    // Automatically assign matching Fee Types to each imported student
-    for (const row of rows) {
-      try {
-        await studentFeeAPI.autoAssignFeesForStudent(row.student_id);
-      } catch (e) {
-        console.warn(
-          `Auto-assign fees failed for imported student ${row.student_id}:`,
-          e,
-        );
-      }
+      // Automatically assign matching Fee Types to each imported student.
+      await Promise.all(
+        batch.map(async (row) => {
+          try {
+            await studentFeeAPI.autoAssignFeesForStudent(row.student_id);
+          } catch (e) {
+            console.warn(
+              `Auto-assign fees failed for imported student ${row.student_id}:`,
+              e,
+            );
+          }
+        }),
+      );
     }
-
-    return { success: true, count: rows.length };
+    return { success: true, count: rows.length + parentUpdates.length };
   },
   async getHistory(studentId: string) {
     const { data, error } = await supabase
@@ -4837,6 +4946,8 @@ export const applicantAPI = {
     if (error) throw error;
     let results = (data || []).map((a: any) => ({
       ...a,
+      parent_name: a.parent_name ?? null,
+      parent_phone: a.parent_phone ?? null,
       full_name: `${a.first_name} ${a.last_name}`,
       enrolled_student_name: a.students?.name || null,
       enrolled_student_class: a.students?.student_class || null,
@@ -5087,6 +5198,25 @@ export const applicantAPI = {
     studentId: string,
     options: { autoAssignFees?: boolean } = {},
   ) {
+    const { data: applicant, error: applicantError } = await supabase
+      .from("applicants")
+      .select("parent_name, parent_phone")
+      .eq("id", id)
+      .maybeSingle();
+    if (applicantError) return { success: false, error: applicantError.message };
+    if (!applicant)
+      return { success: false, error: "Applicant not found for enrollment" };
+
+    const { error: contactError } = await supabase
+      .from("students")
+      .update({
+        parent_name: applicant.parent_name ?? null,
+        parent_phone: applicant.parent_phone ?? null,
+      })
+      .eq("student_id", studentId);
+    if (contactError)
+      return { success: false, error: contactError.message };
+
     const { error } = await supabase
       .from("applicants")
       .update({
