@@ -314,58 +314,51 @@ export const customerAPI = {
       const search = data.search.trim().replace(/\s+/g, " ");
       if (search.length < 3) return [];
       const limit = data.limit || 10;
-      const escaped = search.replace(/[\\%_]/g, "\\$&");
-      const pattern = `%${escaped}%`;
-      const tokens = search.split(" ");
-      const namePairs =
-        tokens.length > 1
-          ? [
-              [tokens[0], tokens.slice(1).join(" ")],
-              [tokens.slice(1).join(" "), tokens[0]],
-            ]
-          : [];
+      const tokens = search.toLowerCase().split(/\s+/).filter(Boolean);
+      const escapeIlike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 
       const searchTable = async (table: "students" | "applicants") => {
         const classColumn =
           table === "students" ? "student_class" : "proposed_class";
+        const columns =
+          table === "students"
+            ? (["name", "first_name", "last_name", "student_id"] as const)
+            : ([
+                "first_name",
+                "last_name",
+                "phone",
+                "parent_name",
+                "parent_phone",
+              ] as const);
         const buildQuery = () => {
           let query = supabase.from(table).select("*");
           if (data.studentClass)
             query = query.eq(classColumn, data.studentClass);
           if (table === "applicants") query = query.neq("status", "enrolled");
+          for (const token of tokens) {
+            query = query.or(
+              columns
+                .map((column) => `${column}.ilike.%${escapeIlike(token)}%`)
+                .join(","),
+            );
+          }
           return query;
         };
-        const columns =
-          table === "students"
-            ? (["name", "first_name", "last_name"] as const)
-            : (["first_name", "last_name"] as const);
-        const columnQueries = columns.map(async (column) => {
-          const { data: records, error } = await buildQuery()
-            .ilike(column, pattern)
-            .limit(limit);
-          if (error) throw error;
-          return records || [];
-        });
-        const pairQueries = namePairs.map(async ([firstName, lastName]) => {
-          const { data: records, error } = await buildQuery()
-            .ilike("first_name", `%${firstName.replace(/[\\%_]/g, "\\$&")}%`)
-            .ilike("last_name", `%${lastName.replace(/[\\%_]/g, "\\$&")}%`)
-            .limit(limit);
-          if (error) throw error;
-          return records || [];
-        });
-        const records = (
-          await Promise.all([...columnQueries, ...pairQueries])
-        ).flat();
+        const { data: records, error } = await buildQuery().limit(limit);
+        if (error) throw error;
         const seen = new Set<string>();
-        return records.filter((record: any) => {
+        return (records || []).filter((record: any) => {
           const id = String(record.student_id || record.id);
           if (seen.has(id)) return false;
           seen.add(id);
+          const searchableText = columns
+            .map((column) => String(record[column] || "").toLowerCase())
+            .join(" ");
           return (
-            !data.departmentStream ||
-            !record.department_stream ||
-            record.department_stream === data.departmentStream
+            tokens.every((token) => searchableText.includes(token)) &&
+            (!data.departmentStream ||
+              !record.department_stream ||
+              record.department_stream === data.departmentStream)
           );
         });
       };
@@ -480,7 +473,10 @@ export const customerAPI = {
             .filter(Boolean)
             .sort()
             .join(" ");
-        return Number(name(b.record) === expected) - Number(name(a.record) === expected);
+        return (
+          Number(name(b.record) === expected) -
+          Number(name(a.record) === expected)
+        );
       });
     } catch (error) {
       console.warn("Class duplicate check unavailable:", error);
@@ -519,9 +515,7 @@ export const customerAPI = {
               .eq(classColumn, studentClass)
               .ilike(
                 column,
-                partial
-                  ? `%${escapeIlike(namePart)}%`
-                  : escapeIlike(namePart),
+                partial ? `%${escapeIlike(namePart)}%` : escapeIlike(namePart),
               )
               .limit(20);
             if (error) throw error;
@@ -673,7 +667,12 @@ export const studentAPI = {
         .select("*", { count: "exact" })
         .order("name")
         .range(from, to);
-      if (filters?.search) q = q.ilike("name", `%${filters.search}%`);
+      const searchTokens =
+        filters?.search?.trim().split(/\s+/).filter(Boolean) || [];
+      for (const token of searchTokens) {
+        const escaped = token.replace(/[\\%_]/g, "\\$&");
+        q = q.or(`name.ilike.%${escaped}%,student_id.ilike.%${escaped}%`);
+      }
       if (filters?.class && filters.class !== "all")
         q = q.eq("student_class", filters.class);
       if (withStream && filters?.departmentStream)
@@ -778,7 +777,14 @@ export const studentAPI = {
         .order("name")
         .order("student_id")
         .range(from, from + pageSize - 1);
-      if (filters?.search) query = query.ilike("name", `%${filters.search}%`);
+      const searchTokens =
+        filters?.search?.trim().split(/\s+/).filter(Boolean) || [];
+      for (const token of searchTokens) {
+        const escaped = token.replace(/[\\%_]/g, "\\$&");
+        query = query.or(
+          `name.ilike.%${escaped}%,student_id.ilike.%${escaped}%`,
+        );
+      }
       if (filters?.class && filters.class !== "all")
         query = query.eq("student_class", filters.class);
       const { data, error } = await query;
@@ -1086,12 +1092,9 @@ export const studentAPI = {
     if (error) throw error;
     return { success: true };
   },
-  async bulkImport(
-    students: any[],
-    options?: { parentOnly?: boolean },
-  ) {
+  async bulkImport(students: any[], options?: { parentOnly?: boolean }) {
     const batchSize = 25;
-    const batches = <T,>(rows: T[]) => {
+    const batches = <T>(rows: T[]) => {
       const result: T[][] = [];
       for (let index = 0; index < rows.length; index += batchSize) {
         result.push(rows.slice(index, index + batchSize));
@@ -1101,10 +1104,10 @@ export const studentAPI = {
     const isParentContactOnly = (student: any) =>
       Boolean(
         student.student_id &&
-          !student.name &&
-          !student.student_class &&
-          (String(student.parent_name || "").trim() ||
-            String(student.parent_phone || "").trim()),
+        !student.name &&
+        !student.student_class &&
+        (String(student.parent_name || "").trim() ||
+          String(student.parent_phone || "").trim()),
       );
     const parentUpdates = options?.parentOnly
       ? students
@@ -1124,7 +1127,8 @@ export const studentAPI = {
       ) {
         return {
           success: false,
-          error: "Parent contact updates require a student ID and a parent name or phone.",
+          error:
+            "Parent contact updates require a student ID and a parent name or phone.",
         };
       }
 
@@ -1178,7 +1182,9 @@ export const studentAPI = {
         student_class: String(s.student_class).trim(),
         current_fees_owed: Number(s.fees_owed) || 0,
         parent_name:
-          typeof s.parent_name === "string" ? s.parent_name.trim() || null : null,
+          typeof s.parent_name === "string"
+            ? s.parent_name.trim() || null
+            : null,
         parent_phone:
           typeof s.parent_phone === "string"
             ? s.parent_phone.trim() || null
@@ -4953,11 +4959,24 @@ export const applicantAPI = {
       enrolled_student_class: a.students?.student_class || null,
     }));
     if (filters?.search) {
-      const q = filters.search.toLowerCase();
-      results = results.filter(
-        (a: any) =>
-          a.full_name.toLowerCase().includes(q) || a.phone?.includes(q),
-      );
+      const tokens = filters.search
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      results = results.filter((a: any) => {
+        const searchableText = [
+          a.first_name,
+          a.last_name,
+          a.parent_name,
+          a.parent_phone,
+          a.phone,
+        ]
+          .filter(Boolean)
+          .map((value) => String(value).toLowerCase())
+          .join(" ");
+        return tokens.every((token) => searchableText.includes(token));
+      });
     }
     if (filters?.departmentStream) {
       results = results.filter(
@@ -5087,7 +5106,8 @@ export const applicantAPI = {
         .from("applicants")
         .update(updateData)
         .eq("id", id);
-      if (fallbackError) return { success: false, error: fallbackError.message };
+      if (fallbackError)
+        return { success: false, error: fallbackError.message };
       return { success: true };
     }
     if (error) return { success: false, error: error.message };
@@ -5203,7 +5223,8 @@ export const applicantAPI = {
       .select("parent_name, parent_phone")
       .eq("id", id)
       .maybeSingle();
-    if (applicantError) return { success: false, error: applicantError.message };
+    if (applicantError)
+      return { success: false, error: applicantError.message };
     if (!applicant)
       return { success: false, error: "Applicant not found for enrollment" };
 
@@ -5214,8 +5235,7 @@ export const applicantAPI = {
         parent_phone: applicant.parent_phone ?? null,
       })
       .eq("student_id", studentId);
-    if (contactError)
-      return { success: false, error: contactError.message };
+    if (contactError) return { success: false, error: contactError.message };
 
     const { error } = await supabase
       .from("applicants")
@@ -5587,7 +5607,9 @@ export const bundlePaymentAPI = {
         alreadyPaid = Number(existingPayment.amount_paid);
         if (discountAmount > 0) {
           if (discountAmount > amountDue - alreadyPaid)
-            throw new Error("Discount cannot exceed the remaining bundle balance.");
+            throw new Error(
+              "Discount cannot exceed the remaining bundle balance.",
+            );
           amountDue = Math.max(0, amountDue - discountAmount);
         }
       }
@@ -5715,29 +5737,29 @@ export const bundlePaymentAPI = {
               : []),
           ]
         : [
-          {
-            student_id: ledgerStudentId,
-            entry_type: "debit",
-            fee_type_name: bundle.name || "Acceptance Fee",
-            amount: amountPaid,
-          },
-          {
-            student_id: ledgerStudentId,
-            entry_type: "credit",
-            fee_type_name: bundle.name || "Acceptance Fee",
-            amount: amountPaid,
-            payment_mode: paymentMode,
-          },
-          ...(remainingBalance > 0
-            ? [
-                {
-                  student_id: ledgerStudentId,
-                  entry_type: "debit",
-                  fee_type_name: `${bundle.name} Remaining Balance`,
-                  amount: remainingBalance,
-                },
-              ]
-            : []),
+            {
+              student_id: ledgerStudentId,
+              entry_type: "debit",
+              fee_type_name: bundle.name || "Acceptance Fee",
+              amount: amountPaid,
+            },
+            {
+              student_id: ledgerStudentId,
+              entry_type: "credit",
+              fee_type_name: bundle.name || "Acceptance Fee",
+              amount: amountPaid,
+              payment_mode: paymentMode,
+            },
+            ...(remainingBalance > 0
+              ? [
+                  {
+                    student_id: ledgerStudentId,
+                    entry_type: "debit",
+                    fee_type_name: `${bundle.name} Remaining Balance`,
+                    amount: remainingBalance,
+                  },
+                ]
+              : []),
           ]
       : [];
     const checkoutResult = await commitCashierCheckout({
@@ -6021,10 +6043,13 @@ export const bundlePaymentAPI = {
     } = params;
 
     const grossTotalDue = Number(
-      suppliedGrossTotalDue ?? amount + Number(balanceDue || 0) + discountAmount,
+      suppliedGrossTotalDue ??
+        amount + Number(balanceDue || 0) + discountAmount,
     );
     if (!Number.isFinite(grossTotalDue) || grossTotalDue < 0)
-      throw new Error("Registration total must be a valid non-negative amount.");
+      throw new Error(
+        "Registration total must be a valid non-negative amount.",
+      );
     if (!Number.isFinite(discountAmount) || discountAmount < 0)
       throw new Error("Discount must be a valid non-negative amount.");
     if (discountAmount > grossTotalDue)

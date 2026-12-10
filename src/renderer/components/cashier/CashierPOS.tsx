@@ -1352,41 +1352,41 @@ const QuickAddStudentModal: React.FC<{
         <form onSubmit={handleSubmit} className="space-y-4">
           <div ref={suggestionsRef}>
             <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-sm font-medium text-gray-700 mb-1 block">
-                    First Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    onFocus={() => setSuggestionsOpen(true)}
-                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
-                    placeholder="First name"
-                    required
-                    autoFocus
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-700 mb-1 block">
-                    Last Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    onFocus={() => setSuggestionsOpen(true)}
-                    className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
-                    placeholder="Last name"
-                    required
-                  />
-                </div>
+              <div>
+                <label className="text-sm font-medium text-gray-700 mb-1 block">
+                  First Name *
+                </label>
+                <input
+                  type="text"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  onFocus={() => setSuggestionsOpen(true)}
+                  className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+                  placeholder="First name"
+                  required
+                  autoFocus
+                />
               </div>
-              <SimilarProfileSuggestions
-                matches={similarProfiles}
-                onSelect={onSelectExisting}
-                open={suggestionsOpen}
-              />
+              <div>
+                <label className="text-sm font-medium text-gray-700 mb-1 block">
+                  Last Name *
+                </label>
+                <input
+                  type="text"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  onFocus={() => setSuggestionsOpen(true)}
+                  className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+                  placeholder="Last name"
+                  required
+                />
+              </div>
+            </div>
+            <SimilarProfileSuggestions
+              matches={similarProfiles}
+              onSelect={onSelectExisting}
+              open={suggestionsOpen}
+            />
           </div>
           <div>
             <label className="text-sm font-medium text-gray-700 mb-1 block">
@@ -1607,41 +1607,41 @@ const WalkInApplicantModal: React.FC<{
         <form onSubmit={handleSubmit} className="space-y-4">
           <div ref={suggestionsRef}>
             <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">
-                First Name *
-              </label>
-              <input
-                type="text"
-                value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
-                onFocus={() => setSuggestionsOpen(true)}
-                className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
-                placeholder="First name"
-                required
-                autoFocus
-              />
+              <div>
+                <label className="text-sm font-medium text-gray-700 mb-1 block">
+                  First Name *
+                </label>
+                <input
+                  type="text"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  onFocus={() => setSuggestionsOpen(true)}
+                  className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+                  placeholder="First name"
+                  required
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="text-sm font-medium text-gray-700 mb-1 block">
+                  Last Name *
+                </label>
+                <input
+                  type="text"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  onFocus={() => setSuggestionsOpen(true)}
+                  className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+                  placeholder="Last name"
+                  required
+                />
+              </div>
             </div>
-            <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">
-                Last Name *
-              </label>
-              <input
-                type="text"
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-                onFocus={() => setSuggestionsOpen(true)}
-                className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
-                placeholder="Last name"
-                required
-              />
-            </div>
-          </div>
-          <SimilarProfileSuggestions
-            matches={similarProfiles}
-            onSelect={onSelectExisting}
-            open={suggestionsOpen}
-          />
+            <SimilarProfileSuggestions
+              matches={similarProfiles}
+              onSelect={onSelectExisting}
+              open={suggestionsOpen}
+            />
           </div>
           <div>
             <label className="text-sm font-medium text-gray-700 mb-1 block">
@@ -1975,7 +1975,9 @@ const BundlePaymentModal: React.FC<{
                       (i) => i.item_id !== item.item_id,
                     );
                     setBundleItems(remainingItems);
-                    setAmount(String(Math.max(0, nextGrossTotal - nextDiscount)));
+                    setAmount(
+                      String(Math.max(0, nextGrossTotal - nextDiscount)),
+                    );
                   }}
                   className="ml-2 text-gray-400 hover:text-danger-600"
                   title="Remove item"
@@ -2011,7 +2013,12 @@ const BundlePaymentModal: React.FC<{
                   );
                   setDiscountAmount(nextDiscount);
                   setAmount((current) =>
-                    String(Math.min(Number(current) || 0, dynamicBundleTotal - nextDiscount)),
+                    String(
+                      Math.min(
+                        Number(current) || 0,
+                        dynamicBundleTotal - nextDiscount,
+                      ),
+                    ),
                   );
                 }}
                 className="mt-1 w-full px-3 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
@@ -2066,7 +2073,9 @@ const BundlePaymentModal: React.FC<{
               </button>
               <button
                 type="button"
-                onClick={() => setAmount(String(Math.min(minFloor, netBundleTotal)))}
+                onClick={() =>
+                  setAmount(String(Math.min(minFloor, netBundleTotal)))
+                }
                 className="flex-1 py-1.5 text-xs bg-gray-100 rounded-lg hover:bg-gray-200 font-medium"
               >
                 Min. Partial ({fmt(Math.min(minFloor, netBundleTotal))})
@@ -2967,8 +2976,7 @@ const WalkInRegistrationFeeModal: React.FC<{
     0,
     dynamicBundleTotal - clampedDiscountAmount,
   );
-  const grossTotalDue =
-    dynamicBundleTotal + (coachingAddon ? COACHING_FEE : 0);
+  const grossTotalDue = dynamicBundleTotal + (coachingAddon ? COACHING_FEE : 0);
   const fullTotal = Math.max(0, grossTotalDue - clampedDiscountAmount);
   const halfTotal =
     Math.ceil(netRegistrationFee / 2) + (coachingAddon ? COACHING_FEE : 0);
@@ -3697,7 +3705,9 @@ const WalkInBundleModal: React.FC<{
         </div>
         {clampedDiscountAmount > 0 && (
           <div className="flex justify-between rounded-lg bg-amber-50 px-3 py-2 mb-4 text-sm">
-            <span>Net total ({fmt(grossTotalDue)} − {fmt(clampedDiscountAmount)})</span>
+            <span>
+              Net total ({fmt(grossTotalDue)} − {fmt(clampedDiscountAmount)})
+            </span>
             <span className="font-bold text-amber-800">{fmt(netTotalDue)}</span>
           </div>
         )}
@@ -5380,10 +5390,13 @@ const CashierPOS: React.FC = () => {
   const filteredHistory = historyTxns.filter((t) => {
     if (historyClass !== "all" && t.student_class !== historyClass)
       return false;
-    if (historySearch) {
-      const q = historySearch.toLowerCase();
-      if (!t.student_name?.toLowerCase().includes(q)) return false;
-    }
+    const tokens = historySearch
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    const studentName = t.student_name?.toLowerCase() || "";
+    if (!tokens.every((token) => studentName.includes(token))) return false;
     return true;
   });
 

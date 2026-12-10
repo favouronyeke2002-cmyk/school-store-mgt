@@ -70,20 +70,25 @@ const ParentManagement: React.FC<{
         studentAPI.getAllUnpaginated(),
         applicantAPI.getAll(),
       ]);
-      const studentRecords: DirectoryRecord[] = students.map((student: any) => ({
-        key: `student:${student.student_id}`,
-        type: "student",
-        id: student.student_id,
-        name: student.name || `${student.first_name || ""} ${student.last_name || ""}`.trim(),
-        studentId: student.student_id || null,
-        className: student.student_class || "",
-        studentStatus: student.student_status === "Boarding" ? "Boarding" : "Day",
-        parentName: student.parent_name || null,
-        parentPhone: student.parent_phone || null,
-        currentFeesOwed: Number(student.current_fees_owed) || 0,
-        admissionType: student.admission_type,
-        departmentStream: student.department_stream,
-      }));
+      const studentRecords: DirectoryRecord[] = students.map(
+        (student: any) => ({
+          key: `student:${student.student_id}`,
+          type: "student",
+          id: student.student_id,
+          name:
+            student.name ||
+            `${student.first_name || ""} ${student.last_name || ""}`.trim(),
+          studentId: student.student_id || null,
+          className: student.student_class || "",
+          studentStatus:
+            student.student_status === "Boarding" ? "Boarding" : "Day",
+          parentName: student.parent_name || null,
+          parentPhone: student.parent_phone || null,
+          currentFeesOwed: Number(student.current_fees_owed) || 0,
+          admissionType: student.admission_type,
+          departmentStream: student.department_stream,
+        }),
+      );
       const applicantRecords: DirectoryRecord[] = applicants
         .filter((applicant: any) => applicant.status !== "enrolled")
         .map((applicant: any) => ({
@@ -95,7 +100,8 @@ const ParentManagement: React.FC<{
             `${applicant.first_name || ""} ${applicant.last_name || ""}`.trim(),
           studentId: null,
           className: applicant.proposed_class || "",
-          studentStatus: applicant.student_status === "Boarding" ? "Boarding" : "Day",
+          studentStatus:
+            applicant.student_status === "Boarding" ? "Boarding" : "Day",
           parentName: applicant.parent_name || null,
           parentPhone: applicant.parent_phone || null,
           currentFeesOwed: 0,
@@ -147,7 +153,7 @@ const ParentManagement: React.FC<{
   }, [records]);
 
   const visibleEntries = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return entries.filter((entry) => {
       if (
         selectedClass !== "all" &&
@@ -155,22 +161,19 @@ const ParentManagement: React.FC<{
       )
         return false;
       const missingContact = !entry.parentName && !entry.parentPhone;
-      const owing = entry.records.some(
-        (record) => record.currentFeesOwed > 0,
-      );
+      const owing = entry.records.some((record) => record.currentFeesOwed > 0);
       if (quickFilter === "missing" && !missingContact) return false;
       if (quickFilter === "owing" && !owing) return false;
-      if (!query) return true;
-      return [
+      if (tokens.length === 0) return true;
+      const searchableText = [
         entry.parentName,
         entry.parentPhone,
-        ...entry.records.flatMap((record) => [
-          record.name,
-          record.studentId,
-        ]),
+        ...entry.records.flatMap((record) => [record.name, record.studentId]),
       ]
         .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(query));
+        .map((value) => String(value).toLowerCase())
+        .join(" ");
+      return tokens.every((token) => searchableText.includes(token));
     });
   }, [entries, search, selectedClass, quickFilter]);
 
@@ -214,15 +217,19 @@ const ParentManagement: React.FC<{
     setSaveError("");
     try {
       if (record.type === "student") {
-        const result = await studentAPI.update(String(record.id), {
-          name: record.name,
-          studentClass: record.className,
-          admissionType: record.admissionType || "Returning",
-          studentStatus: record.studentStatus,
-          departmentStream: record.departmentStream ?? null,
-          parentName,
-          parentPhone,
-        }, { syncFees: false });
+        const result = await studentAPI.update(
+          String(record.id),
+          {
+            name: record.name,
+            studentClass: record.className,
+            admissionType: record.admissionType || "Returning",
+            studentStatus: record.studentStatus,
+            departmentStream: record.departmentStream ?? null,
+            parentName,
+            parentPhone,
+          },
+          { syncFees: false },
+        );
         if (result && "success" in result && !result.success)
           throw new Error(result.error || "Unable to update student contact.");
       } else {
@@ -231,7 +238,9 @@ const ParentManagement: React.FC<{
           parentPhone,
         });
         if (!result.success)
-          throw new Error(result.error || "Unable to update applicant contact.");
+          throw new Error(
+            result.error || "Unable to update applicant contact.",
+          );
       }
       setEditingEntry(null);
       await load();
@@ -275,21 +284,48 @@ const ParentManagement: React.FC<{
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[
-          { label: "Total Records", value: totalRecords, icon: UsersRound, color: "text-primary-600 bg-primary-50" },
-          { label: "Parents Recorded", value: parentsRecorded, icon: Users, color: "text-blue-600 bg-blue-50" },
-          { label: "Missing Contact Info", value: missingContact, icon: AlertCircle, color: "text-amber-600 bg-amber-50" },
-          { label: "Parents with Outstanding Fees", value: outstandingParents, icon: Wallet, color: "text-red-600 bg-red-50" },
+          {
+            label: "Total Records",
+            value: totalRecords,
+            icon: UsersRound,
+            color: "text-primary-600 bg-primary-50",
+          },
+          {
+            label: "Parents Recorded",
+            value: parentsRecorded,
+            icon: Users,
+            color: "text-blue-600 bg-blue-50",
+          },
+          {
+            label: "Missing Contact Info",
+            value: missingContact,
+            icon: AlertCircle,
+            color: "text-amber-600 bg-amber-50",
+          },
+          {
+            label: "Parents with Outstanding Fees",
+            value: outstandingParents,
+            icon: Wallet,
+            color: "text-red-600 bg-red-50",
+          },
         ].map((item) => {
           const Icon = item.icon;
           return (
-            <div key={item.label} className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+            <div
+              key={item.label}
+              className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm"
+            >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-gray-500">{item.label}</span>
+                <span className="text-xs font-medium text-gray-500">
+                  {item.label}
+                </span>
                 <span className={`rounded-lg p-2 ${item.color}`}>
                   <Icon className="h-4 w-4" />
                 </span>
               </div>
-              <div className="mt-2 text-2xl font-bold text-gray-900">{item.value}</div>
+              <div className="mt-2 text-2xl font-bold text-gray-900">
+                {item.value}
+              </div>
             </div>
           );
         })}
@@ -315,7 +351,9 @@ const ParentManagement: React.FC<{
           >
             <option value="all">All Classes</option>
             {classes.map((className) => (
-              <option key={className} value={className}>{className}</option>
+              <option key={className} value={className}>
+                {className}
+              </option>
             ))}
           </select>
         </div>
@@ -340,7 +378,13 @@ const ParentManagement: React.FC<{
       {error && (
         <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <span>{error}</span>
-          <button type="button" onClick={() => void load()} className="font-semibold underline">Retry</button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="font-semibold underline"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -349,79 +393,137 @@ const ParentManagement: React.FC<{
           <table className="w-full min-w-[850px] text-sm">
             <thead className="bg-gray-50">
               <tr>
-                {["Parent / Guardian", "Linked Student(s)", "Total Fees Owed", "Actions"].map((heading) => (
-                  <th key={heading} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">{heading}</th>
+                {[
+                  "Parent / Guardian",
+                  "Linked Student(s)",
+                  "Total Fees Owed",
+                  "Actions",
+                ].map((heading) => (
+                  <th
+                    key={heading}
+                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500"
+                  >
+                    {heading}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading ? (
-                <tr><td colSpan={4} className="py-12 text-center text-gray-400">Loading parents and guardians...</td></tr>
+                <tr>
+                  <td colSpan={4} className="py-12 text-center text-gray-400">
+                    Loading parents and guardians...
+                  </td>
+                </tr>
               ) : visibleEntries.length === 0 ? (
-                <tr><td colSpan={4} className="py-12 text-center text-gray-400">No matching parent or guardian records.</td></tr>
-              ) : visibleEntries.map((entry) => {
-                const totalOwed = entry.records.reduce((sum, record) => sum + record.currentFeesOwed, 0);
-                return (
-                  <tr key={entry.key} className="align-top hover:bg-gray-50/70">
-                    <td className="px-4 py-4">
-                      {entry.parentName ? (
-                        <div className="font-semibold text-gray-900">{entry.parentName}</div>
-                      ) : (
-                        <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">Not recorded</span>
-                      )}
-                      {entry.parentPhone ? (
-                        <div className="mt-1 flex items-center gap-1.5 text-sm text-gray-500">
-                          <span>{entry.parentPhone}</span>
+                <tr>
+                  <td colSpan={4} className="py-12 text-center text-gray-400">
+                    No matching parent or guardian records.
+                  </td>
+                </tr>
+              ) : (
+                visibleEntries.map((entry) => {
+                  const totalOwed = entry.records.reduce(
+                    (sum, record) => sum + record.currentFeesOwed,
+                    0,
+                  );
+                  return (
+                    <tr
+                      key={entry.key}
+                      className="align-top hover:bg-gray-50/70"
+                    >
+                      <td className="px-4 py-4">
+                        {entry.parentName ? (
+                          <div className="font-semibold text-gray-900">
+                            {entry.parentName}
+                          </div>
+                        ) : (
+                          <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
+                            Not recorded
+                          </span>
+                        )}
+                        {entry.parentPhone ? (
+                          <div className="mt-1 flex items-center gap-1.5 text-sm text-gray-500">
+                            <span>{entry.parentPhone}</span>
+                            <button
+                              type="button"
+                              onClick={() => void copyPhone(entry.parentPhone!)}
+                              className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                              title="Copy phone number"
+                              aria-label={`Copy ${entry.parentPhone}`}
+                            >
+                              {copiedPhone === entry.parentPhone ? (
+                                <Check className="h-3.5 w-3.5 text-green-600" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="mt-1 text-xs text-gray-400">
+                            No phone recorded
+                          </div>
+                        )}
+                      </td>
+                      <td className="space-y-2 px-4 py-4">
+                        {entry.records.map((record) => (
                           <button
+                            key={record.key}
                             type="button"
-                            onClick={() => void copyPhone(entry.parentPhone!)}
-                            className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                            title="Copy phone number"
-                            aria-label={`Copy ${entry.parentPhone}`}
+                            onClick={() =>
+                              onNavigate?.(
+                                record.type === "student"
+                                  ? "students"
+                                  : "admissions",
+                                record.studentId || undefined,
+                              )
+                            }
+                            className="flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-left hover:border-primary-300 hover:bg-primary-50/40"
                           >
-                            {copiedPhone === entry.parentPhone ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+                            <span className="font-semibold text-gray-800">
+                              {record.name || "Unnamed record"}
+                            </span>
+                            <span className="text-xs text-gray-400">
+                              {record.studentId || "Applicant"}
+                            </span>
+                            {record.className && (
+                              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">
+                                {record.className}
+                              </span>
+                            )}
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-xs ${record.studentStatus === "Boarding" ? "bg-indigo-100 text-indigo-700" : "bg-sky-100 text-sky-700"}`}
+                            >
+                              {record.studentStatus}
+                            </span>
                           </button>
-                        </div>
-                      ) : (
-                        <div className="mt-1 text-xs text-gray-400">No phone recorded</div>
-                      )}
-                    </td>
-                    <td className="space-y-2 px-4 py-4">
-                      {entry.records.map((record) => (
-                        <button
-                          key={record.key}
-                          type="button"
-                          onClick={() => onNavigate?.(record.type === "student" ? "students" : "admissions", record.studentId || undefined)}
-                          className="flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-left hover:border-primary-300 hover:bg-primary-50/40"
-                        >
-                          <span className="font-semibold text-gray-800">{record.name || "Unnamed record"}</span>
-                          <span className="text-xs text-gray-400">{record.studentId || "Applicant"}</span>
-                          {record.className && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600">{record.className}</span>}
-                          <span className={`rounded px-1.5 py-0.5 text-xs ${record.studentStatus === "Boarding" ? "bg-indigo-100 text-indigo-700" : "bg-sky-100 text-sky-700"}`}>{record.studentStatus}</span>
-                        </button>
-                      ))}
-                    </td>
-                    <td className={`whitespace-nowrap px-4 py-4 font-semibold ${totalOwed > 0 ? "text-red-600" : "text-green-600"}`}>
-                      {totalOwed > 0 ? formatCurrency(totalOwed) : "Cleared"}
-                    </td>
-                    <td className="px-4 py-4">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(entry)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-700"
+                        ))}
+                      </td>
+                      <td
+                        className={`whitespace-nowrap px-4 py-4 font-semibold ${totalOwed > 0 ? "text-red-600" : "text-green-600"}`}
                       >
-                        <Pencil className="h-3.5 w-3.5" /> Edit Contact
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                        {totalOwed > 0 ? formatCurrency(totalOwed) : "Cleared"}
+                      </td>
+                      <td className="px-4 py-4">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(entry)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-700"
+                        >
+                          <Pencil className="h-3.5 w-3.5" /> Edit Contact
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
         {!loading && (
           <div className="border-t border-gray-100 px-4 py-3 text-xs text-gray-400">
-            Showing {visibleEntries.length} of {entries.length} parent/guardian records
+            Showing {visibleEntries.length} of {entries.length} parent/guardian
+            records
           </div>
         )}
       </div>
@@ -434,13 +536,26 @@ const ParentManagement: React.FC<{
               setEditingEntry(null);
           }}
         >
-          <form onSubmit={saveContact} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+          <form
+            onSubmit={saveContact}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+          >
             <div className="mb-5 flex items-start justify-between">
               <div>
-                <h3 className="text-lg font-bold text-gray-900">Edit Parent Contact</h3>
-                <p className="mt-1 text-sm text-gray-500">Update contact information for one linked record.</p>
+                <h3 className="text-lg font-bold text-gray-900">
+                  Edit Parent Contact
+                </h3>
+                <p className="mt-1 text-sm text-gray-500">
+                  Update contact information for one linked record.
+                </p>
               </div>
-              <button type="button" onClick={() => setEditingEntry(null)} disabled={saving} className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700" aria-label="Close dialog">
+              <button
+                type="button"
+                onClick={() => setEditingEntry(null)}
+                disabled={saving}
+                className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                aria-label="Close dialog"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -454,23 +569,49 @@ const ParentManagement: React.FC<{
                   className="mt-1.5 w-full rounded-lg border border-gray-200 px-3 py-2.5 font-normal"
                 >
                   {editingEntry.records.map((record) => (
-                    <option key={record.key} value={record.key}>{record.name} — {record.studentId || "Applicant"}</option>
+                    <option key={record.key} value={record.key}>
+                      {record.name} — {record.studentId || "Applicant"}
+                    </option>
                   ))}
                 </select>
               </label>
             )}
             <label className="mb-4 block text-sm font-medium text-gray-700">
               Parent / Guardian Name
-              <input value={parentName} onChange={(event) => setParentName(event.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-normal focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-100" />
+              <input
+                value={parentName}
+                onChange={(event) => setParentName(event.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-normal focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-100"
+              />
             </label>
             <label className="mb-4 block text-sm font-medium text-gray-700">
               Parent / Guardian Phone
-              <input type="tel" value={parentPhone} onChange={(event) => setParentPhone(event.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-normal focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-100" />
+              <input
+                type="tel"
+                value={parentPhone}
+                onChange={(event) => setParentPhone(event.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-normal focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-100"
+              />
             </label>
-            {saveError && <p className="mb-4 text-sm text-red-600">{saveError}</p>}
+            {saveError && (
+              <p className="mb-4 text-sm text-red-600">{saveError}</p>
+            )}
             <div className="flex justify-end gap-2 border-t border-gray-100 pt-4">
-              <button type="button" onClick={() => setEditingEntry(null)} disabled={saving} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50">Cancel</button>
-              <button type="submit" disabled={saving} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{saving ? "Saving..." : "Save Contact"}</button>
+              <button
+                type="button"
+                onClick={() => setEditingEntry(null)}
+                disabled={saving}
+                className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60"
+              >
+                {saving ? "Saving..." : "Save Contact"}
+              </button>
             </div>
           </form>
         </div>
